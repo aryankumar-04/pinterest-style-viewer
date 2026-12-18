@@ -1,19 +1,21 @@
 <div align="center">
 
-# Aryan Kumar Gupta | Mosaic
+  <img src="./public/assets/design/logo.svg" alt="Mosaic Logo" width="96" height="96" />
 
-**A fully offline, Pinterest-style local image gallery and masonry viewer.**
+  # Aryan Kumar Gupta | Mosaic
 
-[![React](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-6.1-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Express](https://img.shields.io/badge/Express-5.1-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
-[![Sharp](https://img.shields.io/badge/Sharp-0.34-99CC00?style=for-the-badge&logo=sharp&logoColor=black)](https://sharp.pixelplumbing.com/)
-[![CSS Modules](https://img.shields.io/badge/CSS_Modules-Scoped-1572B6?style=for-the-badge&logo=css3&logoColor=white)](https://github.com/css-modules/css-modules)
-[![Node.js](https://img.shields.io/badge/Node.js-Local_Server-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
+  **A fully offline, Pinterest-style local image gallery and masonry viewer.**
 
-*Browse, search, like, and inspect large local image collections in a responsive masonry layout—with zero cloud uploads, accounts, or internet connection required.*
+  [![React](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+  [![Vite](https://img.shields.io/badge/Vite-6.1-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+  [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+  [![Express](https://img.shields.io/badge/Express-5.1-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
+  [![Sharp](https://img.shields.io/badge/Sharp-0.34-99CC00?style=for-the-badge&logo=sharp&logoColor=black)](https://sharp.pixelplumbing.com/)
+  [![CSS Modules](https://img.shields.io/badge/CSS_Modules-Scoped-1572B6?style=for-the-badge&logo=css3&logoColor=white)](https://github.com/css-modules/css-modules)
+  [![Node.js](https://img.shields.io/badge/Node.js-Local_Server-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
+
+  *Browse, search, like, and inspect large local image collections in a responsive masonry layout—with zero cloud uploads, accounts, or internet connection required.*
 
 </div>
 
@@ -314,6 +316,16 @@ Copyright (c) 2026 **Aryan Kumar Gupta**
 
 ## 📫 Contact & Connect
 
-**Aryan Kumar Gupta** — Software Engineer & AI Enthusiast
+<div align="center">
 
-- **GitHub**: [https://github.com/aryankumar-04](https://github.com/aryankumar-04)
+  <h3>Aryan Kumar Gupta</h3>
+  <p>Software Engineer &amp; AI Enthusiast</p>
+
+  <p>
+    <a href="mailto:contact.aryankgupta@gmail.com"><img src="https://img.shields.io/badge/Email-contact.aryankgupta%40gmail.com-D14836?style=for-the-badge&logo=gmail&logoColor=white" alt="Email" /></a>
+    <a href="https://linkedin.com/in/aryankumargupta04"><img src="https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white" alt="LinkedIn" /></a>
+    <a href="https://github.com/aryankumar-04"><img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub" /></a>
+    <a href="https://x.com/aryankumar_04"><img src="https://img.shields.io/badge/X-000000?style=for-the-badge&logo=x&logoColor=white" alt="X" /></a>
+  </p>
+
+</div>
