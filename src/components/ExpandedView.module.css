@@ -1,0 +1,340 @@
+.card {
+  width: 100%;
+  height: 100%;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  height: 64px;
+  min-height: 64px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card-bg);
+  flex-shrink: 0;
+}
+
+.iconButton {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.iconButton:hover {
+  background: var(--surface);
+}
+
+.stage {
+  padding: 0 16px 16px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card-bg);
+}
+
+.stageSurface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.imageFit {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 18px;
+  cursor: zoom-in;
+  user-select: none;
+}
+
+.viewLargerButton {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--view-larger-bg);
+  backdrop-filter: blur(8px);
+  color: var(--view-larger-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+  transition: background-color 150ms ease;
+}
+
+.viewLargerButton:hover {
+  background: var(--view-larger-bg-hover);
+}
+
+.placeholder {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+.placeholderText {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.spinner {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iconButton,
+  .viewLargerButton {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}
+
+/* Mobile and Tablet closeup layouts */
+.mobileHero {
+  padding: 6px 6px 4px;
+}
+
+.tabletHero {
+  padding: 4px 24px 8px;
+}
+
+.mobileStage {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.mobileImageBox {
+  position: relative;
+  width: 100%;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.tabletImageBox {
+  position: relative;
+  width: 100%;
+  height: min(74dvh, 660px);
+  min-height: 300px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobileImage {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 85vh;
+  max-height: 85svh;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 24px;
+  cursor: zoom-in;
+  user-select: none;
+}
+
+.tabletImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 20px;
+  cursor: zoom-in;
+  user-select: none;
+}
+
+.mobilePlaceholder {
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  max-height: 85vh;
+  max-height: 85svh;
+  border-radius: 24px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.mobileBackButton {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--view-larger-bg);
+  backdrop-filter: blur(8px);
+  color: var(--view-larger-text);
+  box-shadow: var(--shadow-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.mobileBackButton:hover {
+  background: var(--view-larger-bg-hover);
+}
+
+.mobileBackButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.mobileActions {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobileActionButton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mobileActionButton:hover {
+  background: var(--surface);
+}
+
+.mobileActionButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.mobileActionLiked,
+.mobileActionLiked:hover {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+.mobileMoreWrapper {
+  position: relative;
+  display: inline-flex;
+}
+
+.mobileMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 176px;
+  background-color: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: var(--shadow-menu);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mobileMenuItem {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.mobileMenuItem:hover:not(:disabled) {
+  background-color: var(--surface);
+}
+
+.mobileMenuItem:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.moreHeading {
+  margin: 12px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}

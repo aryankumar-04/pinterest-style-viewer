@@ -1,0 +1,231 @@
+.card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-card);
+  cursor: zoom-in;
+  user-select: none;
+  will-change: transform;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.menuOpen {
+  z-index: 40;
+}
+
+.mediaFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background-color: var(--surface);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.imageVisible {
+  opacity: 1;
+}
+
+.errorState {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--scrim);
+  opacity: 0;
+  transition: opacity 150ms ease;
+  pointer-events: none;
+}
+
+.card:hover .scrim,
+.card:focus-within .scrim,
+.menuOpen .scrim {
+  opacity: 1;
+}
+
+.heartButton {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background-color: var(--card-btn-bg);
+  color: var(--card-btn-text);
+  box-shadow: var(--shadow-control);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 120ms ease;
+}
+
+.heartButton:hover {
+  transform: scale(1.04);
+}
+
+.heartButton:active {
+  transform: scale(0.96);
+}
+
+.heartButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.heartButton.liked {
+  background-color: var(--accent-bg);
+  color: var(--accent-text);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.moreButton {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background-color: var(--card-btn-bg);
+  color: var(--card-btn-text);
+  box-shadow: var(--shadow-control);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    background-color 150ms ease,
+    transform 120ms ease;
+}
+
+.moreButton:hover {
+  background-color: var(--card-btn-bg-hover);
+  transform: scale(1.04);
+}
+
+.moreButton:active {
+  transform: scale(0.96);
+}
+
+.moreButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.card:hover .heartButton,
+.card:focus-within .heartButton,
+.menuOpen .heartButton,
+.card:hover .moreButton,
+.card:focus-within .moreButton,
+.menuOpen .moreButton {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none), (max-width: 640px) {
+  .heartButton,
+  .moreButton {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .heartButton {
+    top: 8px;
+    right: 8px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .moreButton {
+    bottom: 8px;
+    right: 8px;
+    width: 34px;
+    height: 34px;
+  }
+}
+
+.menu {
+  position: absolute;
+  right: 12px;
+  min-width: 184px;
+  background-color: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: var(--shadow-menu);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menuBottom {
+  top: calc(100% - 4px);
+}
+
+.menuTop {
+  bottom: 54px;
+}
+
+.menuItem {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.menuItem:hover {
+  background-color: var(--surface);
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}

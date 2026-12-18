@@ -1,0 +1,244 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--overlay-backdrop);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: overlayFadeIn 150ms ease forwards;
+}
+
+.overlay :focus-visible {
+  outline: 2px solid var(--overlay-focus);
+  outline-offset: 2px;
+}
+
+@keyframes overlayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.closeButton {
+  position: fixed;
+  top: 24px;
+  left: 24px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--overlay-border);
+  background: var(--overlay-surface);
+  color: var(--overlay-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+  transition: background-color 150ms ease;
+}
+
+.closeButton:hover {
+  background: var(--overlay-surface-hover);
+}
+
+.topRightActions {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pillButton {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--overlay-border);
+  background: var(--overlay-surface);
+  color: var(--overlay-text);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.pillButton:hover {
+  background: var(--overlay-surface-hover);
+}
+
+.pillButtonActive {
+  background: var(--overlay-active-bg);
+  color: var(--overlay-active-text);
+  border-color: var(--overlay-border);
+}
+
+.pillButtonActive:hover {
+  background: var(--overlay-active-bg);
+}
+
+.zoomGroup {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2;
+  width: 44px;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--overlay-surface);
+  border: 1px solid var(--overlay-border);
+  box-shadow: var(--shadow-control);
+}
+
+.zoomButton {
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--overlay-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.zoomButton + .zoomButton {
+  border-top: 1px solid var(--border);
+}
+
+.zoomButton:hover:not(:disabled) {
+  background: var(--overlay-surface-hover);
+}
+
+.zoomButton:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.zoomButton:focus-visible {
+  outline: 2px solid var(--overlay-focus);
+  outline-offset: -3px;
+}
+
+.stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 100px 80px;
+  overflow: hidden;
+}
+
+.image {
+  display: block;
+  max-width: calc(100vw - 160px);
+  max-height: calc(100vh - 200px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 24px;
+  user-select: none;
+  touch-action: none;
+  transform-origin: center center;
+  will-change: transform;
+  cursor: zoom-in;
+}
+
+.imageZoomed {
+  cursor: grab;
+}
+
+.imageDragging {
+  cursor: grabbing;
+}
+
+.placeholder {
+  width: min(420px, calc(100vw - 96px));
+  height: min(320px, calc(100vh - 240px));
+  border-radius: 24px;
+  background: var(--overlay-surface);
+  color: var(--overlay-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+.spinner {
+  animation: overlaySpin 900ms linear infinite;
+}
+
+@keyframes overlaySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .stage {
+    padding: 88px 24px;
+  }
+
+  .image {
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 176px);
+  }
+
+  .closeButton {
+    top: 16px;
+    left: 16px;
+  }
+
+  .topRightActions {
+    top: 16px;
+    right: 16px;
+  }
+
+  .zoomGroup {
+    bottom: 16px;
+    right: 16px;
+  }
+}
+
+@media (max-width: 479px) {
+  .pillButton {
+    padding: 0 12px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay {
+    animation: none;
+  }
+
+  .closeButton,
+  .pillButton,
+  .zoomButton {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}

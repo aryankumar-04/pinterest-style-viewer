@@ -1,0 +1,20 @@
+.shell {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.main {
+  margin-left: var(--rail-width);
+  min-height: 100vh;
+  min-width: 0;
+  background: var(--bg);
+  overflow-x: clip;
+}
+
+@media (max-width: 640px) {
+  .main {
+    margin-left: 0;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+}

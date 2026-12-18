@@ -1,0 +1,199 @@
+.container {
+  max-width: 560px;
+  margin: 24px auto;
+  padding: 0 24px 48px;
+}
+
+.heading {
+  margin: 0 0 20px;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 20px;
+}
+
+.sectionTitle {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.folderMeta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.emptyFolders {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.folderList {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.folderRowInfo {
+  min-width: 0;
+  flex: 1;
+}
+
+.folderName {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folderRowCount {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.buttonRow {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.primaryButton {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--accent-bg-hover);
+}
+
+.secondaryButton {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms ease;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.controlGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.controlBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controlLabel {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.segmented {
+  background: var(--surface);
+  border-radius: var(--radius-pill);
+  padding: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.segmentButton {
+  height: 36px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segmentButton:hover:not(.segmentButtonActive) {
+  background: var(--surface-hover);
+}
+
+.segmentButtonActive {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+.sheetContainer {
+  max-width: none;
+  margin: 0;
+  padding: 16px 16px 8px;
+}
+
+@media (max-width: 640px) {
+  .container:not(.sheetContainer) {
+    margin: 16px auto;
+    padding: 0 12px calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}

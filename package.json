@@ -1,0 +1,45 @@
+{
+  "name": "mosaic",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline Pinterest-style local image gallery and masonry viewer built with React, Express, and Sharp.",
+  "author": "Aryan Kumar Gupta",
+  "license": "MIT",
+  "keywords": [
+    "mosaic",
+    "pinterest",
+    "image-viewer",
+    "gallery",
+    "masonry",
+    "offline",
+    "local-first",
+    "react",
+    "express",
+    "sharp",
+    "typescript"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "server": "node server/index.mjs",
+    "start": "npm run build && node server/index.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.1.1",
+    "express": "^5.1.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sharp": "^0.34.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

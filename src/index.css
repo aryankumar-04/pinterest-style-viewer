@@ -1,0 +1,135 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --card-bg: #ffffff;
+  --surface: #e9e9e4;
+  --surface-hover: #dcdcd6;
+  --border: #e5e5e0;
+  --text: #111111;
+  --muted: #6e6e6a;
+  --accent-bg: #111111;
+  --accent-bg-hover: #2a2a28;
+  --accent-text: #ffffff;
+  --tooltip-bg: #111111;
+  --tooltip-text: #ffffff;
+  --toast-bg: #111111;
+  --toast-text: #ffffff;
+  --scrim: rgba(17, 17, 17, 0.28);
+  --card-btn-bg: rgba(255, 255, 255, 0.94);
+  --card-btn-bg-hover: #ffffff;
+  --card-btn-text: #111111;
+  --shadow-menu: 0 4px 20px rgba(0, 0, 0, 0.14);
+  --shadow-control: 0 2px 8px rgba(0, 0, 0, 0.16);
+  --shadow-toast: 0 6px 20px rgba(0, 0, 0, 0.22);
+  --chip-clear-bg: rgba(255, 255, 255, 0.18);
+  --chip-clear-hover: rgba(255, 255, 255, 0.32);
+  --focus-ring: #111111;
+  --focus-ring-inverse: #ffffff;
+  --view-larger-bg: rgba(255, 255, 255, 0.85);
+  --view-larger-bg-hover: rgba(255, 255, 255, 0.96);
+  --view-larger-text: #111111;
+  --overlay-backdrop: rgba(10, 10, 10, 0.85);
+  --overlay-surface: rgba(255, 255, 255, 0.92);
+  --overlay-surface-hover: #ffffff;
+  --overlay-text: #111111;
+  --overlay-border: rgba(255, 255, 255, 0.14);
+  --overlay-active-bg: #111111;
+  --overlay-active-text: #ffffff;
+  --overlay-focus: #ffffff;
+  --radius-card: 16px;
+  --radius-pill: 9999px;
+  --rail-width: 72px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --card-bg: #ffffff;
+  --surface: #e9e9e4;
+  --surface-hover: #dcdcd6;
+  --border: #e5e5e0;
+  --text: #111111;
+  --muted: #6e6e6a;
+  --accent-bg: #111111;
+  --accent-bg-hover: #2a2a28;
+  --accent-text: #ffffff;
+  --tooltip-bg: #111111;
+  --tooltip-text: #ffffff;
+  --toast-bg: #111111;
+  --toast-text: #ffffff;
+  --scrim: rgba(17, 17, 17, 0.28);
+  --card-btn-bg: rgba(255, 255, 255, 0.94);
+  --card-btn-bg-hover: #ffffff;
+  --card-btn-text: #111111;
+  --shadow-menu: 0 4px 20px rgba(0, 0, 0, 0.14);
+  --shadow-control: 0 2px 8px rgba(0, 0, 0, 0.16);
+  --shadow-toast: 0 6px 20px rgba(0, 0, 0, 0.22);
+  --chip-clear-bg: rgba(255, 255, 255, 0.18);
+  --chip-clear-hover: rgba(255, 255, 255, 0.32);
+  --focus-ring: #111111;
+  --focus-ring-inverse: #ffffff;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111111;
+  --card-bg: #1c1c1c;
+  --surface: #2b2b2b;
+  --surface-hover: #383838;
+  --border: #333333;
+  --text: #f1f1f1;
+  --muted: #a8a8a8;
+  --accent-bg: #f1f1f1;
+  --accent-bg-hover: #dcdcdc;
+  --accent-text: #111111;
+  --tooltip-bg: #2b2b2b;
+  --tooltip-text: #f1f1f1;
+  --toast-bg: #2b2b2b;
+  --toast-text: #f1f1f1;
+  --scrim: rgba(0, 0, 0, 0.38);
+  --card-btn-bg: rgba(28, 28, 28, 0.92);
+  --card-btn-bg-hover: #383838;
+  --card-btn-text: #f1f1f1;
+  --shadow-menu: 0 4px 20px rgba(0, 0, 0, 0.45);
+  --shadow-control: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-toast: 0 6px 20px rgba(0, 0, 0, 0.5);
+  --chip-clear-bg: rgba(17, 17, 17, 0.14);
+  --chip-clear-hover: rgba(17, 17, 17, 0.24);
+  --focus-ring: #f1f1f1;
+  --focus-ring-inverse: #111111;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

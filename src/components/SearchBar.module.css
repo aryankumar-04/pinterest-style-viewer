@@ -1,0 +1,167 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 80px;
+  padding: 16px 24px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.searchPill {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  background: var(--surface);
+  border-radius: var(--radius-pill);
+  padding: 0 8px 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1.5px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.searchPill:hover {
+  background: var(--surface-hover);
+}
+
+.searchPill:focus-within {
+  background: var(--card-bg);
+  border-color: var(--text);
+}
+
+.searchIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.input::placeholder {
+  color: var(--muted);
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::-webkit-search-decoration,
+.input::-webkit-search-cancel-button,
+.input::-webkit-search-results-button,
+.input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.clearButton {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 150ms ease;
+}
+
+.clearButton:hover {
+  background: var(--surface-hover);
+}
+
+.clearButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.folderChip {
+  height: 36px;
+  max-width: 240px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  padding: 0 6px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.folderChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderChipClear {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--chip-clear-bg);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 150ms ease;
+}
+
+.folderChipClear:hover {
+  background: var(--chip-clear-hover);
+}
+
+.folderChipClear:focus-visible {
+  outline: 2px solid var(--focus-ring-inverse);
+  outline-offset: 1px;
+}
+
+@media (max-width: 640px) {
+  .header {
+    position: static;
+    height: auto;
+    padding: 10px 6px 6px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .hideOnMobile {
+    display: none;
+  }
+
+  .searchPill {
+    width: 100%;
+    flex: 1 1 100%;
+    height: 42px;
+    padding: 0 8px 0 14px;
+  }
+
+  .input {
+    font-size: 14px;
+  }
+
+  .folderChip {
+    max-width: 100%;
+  }
+}
