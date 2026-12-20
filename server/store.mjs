@@ -7,11 +7,13 @@ export const DEFAULT_SETTINGS = {
   sortOrder: 'name',
   columnSize: 'standard',
   theme: 'system',
+  mediaFilter: 'all',
 };
 
 const VALID_SORT_ORDERS = new Set(['name', 'newest', 'random']);
 const VALID_COLUMN_SIZES = new Set(['compact', 'standard', 'large']);
 const VALID_THEMES = new Set(['light', 'dark', 'system']);
+const VALID_MEDIA_FILTERS = new Set(['all', 'image', 'video']);
 
 export function getDefaultDataDir() {
   if (process.env.MOSAIC_DATA_DIR) {
@@ -53,6 +55,7 @@ function createDefaultState() {
       sortOrder: 0,
       columnSize: 0,
       theme: 0,
+      mediaFilter: 0,
     },
     migratedFromBrowser: false,
   };
@@ -76,6 +79,9 @@ function sanitizeSettings(raw) {
     sortOrder: VALID_SORT_ORDERS.has(raw?.sortOrder) ? raw.sortOrder : DEFAULT_SETTINGS.sortOrder,
     columnSize: VALID_COLUMN_SIZES.has(raw?.columnSize) ? raw.columnSize : DEFAULT_SETTINGS.columnSize,
     theme: VALID_THEMES.has(raw?.theme) ? raw.theme : DEFAULT_SETTINGS.theme,
+    mediaFilter: VALID_MEDIA_FILTERS.has(raw?.mediaFilter)
+      ? raw.mediaFilter
+      : DEFAULT_SETTINGS.mediaFilter,
   };
 }
 
@@ -177,6 +183,10 @@ function normalizeState(raw) {
         theme:
           typeof rawUpdatedAt?.theme === 'number' && Number.isFinite(rawUpdatedAt.theme)
             ? rawUpdatedAt.theme
+            : 0,
+        mediaFilter:
+          typeof rawUpdatedAt?.mediaFilter === 'number' && Number.isFinite(rawUpdatedAt.mediaFilter)
+            ? rawUpdatedAt.mediaFilter
             : 0,
       },
       migratedFromBrowser: Boolean(raw.migratedFromBrowser),
@@ -404,9 +414,10 @@ export function createStore(dataDir = getDefaultDataDir()) {
         sortOrder: (v) => VALID_SORT_ORDERS.has(v),
         columnSize: (v) => VALID_COLUMN_SIZES.has(v),
         theme: (v) => VALID_THEMES.has(v),
+        mediaFilter: (v) => VALID_MEDIA_FILTERS.has(v),
       };
 
-      for (const field of ['sortOrder', 'columnSize', 'theme']) {
+      for (const field of ['sortOrder', 'columnSize', 'theme', 'mediaFilter']) {
         if (!patch || !validators[field](patch[field])) {
           continue;
         }

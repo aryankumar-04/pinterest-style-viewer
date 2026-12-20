@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { SUPPORTED_IMAGE_EXTENSIONS, resolveSafeImagePath } from './security.mjs';
+import {
+  SUPPORTED_IMAGE_EXTENSIONS,
+  SUPPORTED_VIDEO_EXTENSIONS,
+  resolveSafeImagePath,
+} from './security.mjs';
 
 sharp.concurrency(4);
 
@@ -43,6 +47,21 @@ export function naturalCompare(a, b) {
 export function isSupportedImageFile(fileName) {
   const ext = path.extname(fileName).toLowerCase();
   return ext.length > 1 && SUPPORTED_IMAGE_EXTENSIONS.has(ext);
+}
+
+export function isSupportedVideoFile(fileName) {
+  const ext = path.extname(fileName).toLowerCase();
+  return ext.length > 1 && SUPPORTED_VIDEO_EXTENSIONS.has(ext);
+}
+
+export function getMediaType(fileName) {
+  if (isSupportedVideoFile(fileName)) {
+    return 'video';
+  }
+  if (isSupportedImageFile(fileName)) {
+    return 'image';
+  }
+  return null;
 }
 
 export function computeThumbHash(rootPath, relativeId, size, lastModifiedMs) {
@@ -149,7 +168,8 @@ export async function scanLibraryFolder(rootPath, thumbDimsMap = {}, folderId = 
         continue;
       }
 
-      if (!isFile || !isSupportedImageFile(entry.name)) {
+      const mediaType = isFile ? getMediaType(entry.name) : null;
+      if (!isFile || !mediaType) {
         continue;
       }
 
@@ -168,6 +188,7 @@ export async function scanLibraryFolder(rootPath, thumbDimsMap = {}, folderId = 
 
         const item = {
           id: compositeId,
+          type: mediaType,
           folderId,
           libraryFolderName: rootName,
           name: entry.name,
@@ -279,7 +300,12 @@ function getOrientedNaturalDimensions(meta, fallbackInfo) {
 
 export async function getOrCreateThumbnail(rootPath, relativeId, store) {
   const resolvedRoot = path.resolve(rootPath);
-  const { resolvedPath } = await resolveSafeImagePath(resolvedRoot, relativeId);
+  const { resolvedPath, ext } = await resolveSafeImagePath(resolvedRoot, relativeId);
+  if (SUPPORTED_VIDEO_EXTENSIONS.has(ext)) {
+    const err = new Error('Server thumbnails are not generated for video files');
+    err.statusCode = 404;
+    throw err;
+  }
   const stat = await fs.stat(resolvedPath);
   const lastModified = Math.round(stat.mtimeMs);
   const hash = computeThumbHash(resolvedRoot, relativeId, stat.size, lastModified);

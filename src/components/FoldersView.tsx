@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, FolderX, ImageOff, Loader2, Plus } from 'lucide-react';
 import type { ColumnSize, FolderSummary, ImageItem } from '../types/mosaic';
+import { isVideoItem, releaseVideoElement, withVideoPreviewFragment } from '../utils/media';
 import { FolderActionsMenu } from './FolderActionsMenu';
 import styles from './FoldersView.module.css';
 
@@ -45,12 +46,14 @@ function FolderCard({
   onRequestRemoveFolder,
 }: FolderCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [hasError, setHasError] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const isMissing = folder.status === 'missing';
+  const isCoverVideo = coverItem ? isVideoItem(coverItem) : false;
 
   useEffect(() => {
     const node = cardRef.current;
@@ -119,6 +122,9 @@ function FolderCard({
 
     return () => {
       cancelled = true;
+      if (videoRef.current) {
+        releaseVideoElement(videoRef.current);
+      }
       if (acquired) {
         releaseThumbnail(targetId);
       } else {
@@ -165,6 +171,20 @@ function FolderCard({
           <div className={styles.coverFallback}>
             <FolderX size={26} strokeWidth={1.75} aria-hidden="true" />
           </div>
+        ) : thumbUrl && isCoverVideo ? (
+          <video
+            ref={videoRef}
+            src={withVideoPreviewFragment(thumbUrl)}
+            preload="metadata"
+            muted
+            playsInline
+            disablePictureInPicture
+            controls={false}
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            className={`${styles.coverImage} ${styles.coverImageLoaded}`}
+            onContextMenu={(e) => e.preventDefault()}
+            onError={() => setHasError(true)}
+          />
         ) : thumbUrl ? (
           <img
             src={thumbUrl}

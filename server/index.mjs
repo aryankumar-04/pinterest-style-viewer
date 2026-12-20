@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -9,15 +10,34 @@ import {
   getOrCreateThumbnail,
   scanLibraryFolders,
 } from './library.mjs';
-import { createSecurityMiddleware, resolveSafeImagePath } from './security.mjs';
+import {
+  createSecurityMiddleware,
+  isLoopbackAddress,
+  resolveSafeImagePath,
+} from './security.mjs';
 import { createStore } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 
-const HOST = '127.0.0.1';
+const HOST = process.env.MOSAIC_HOST || '0.0.0.0';
 const PORT = Number(process.env.MOSAIC_PORT || 4545);
+const ALLOW_LAN = HOST === '0.0.0.0' || HOST === '::' || process.env.MOSAIC_LAN === '1';
+
+function getLanIPv4Addresses() {
+  const interfaces = os.networkInterfaces();
+  const addresses = [];
+  for (const entries of Object.values(interfaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        addresses.push(entry.address);
+      }
+    }
+  }
+  return addresses;
+}
 
 const MIME_TYPES = {
   '.jpg': 'image/jpeg',
@@ -27,6 +47,11 @@ const MIME_TYPES = {
   '.gif': 'image/gif',
   '.avif': 'image/avif',
   '.bmp': 'image/bmp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/x-m4v',
+  '.ogv': 'video/ogg',
 };
 
 const store = createStore();
@@ -223,14 +248,14 @@ function startMigrationServerIfNeeded() {
     migrationServer = null;
   });
 
-  srv.listen(4173, HOST, () => {
+  srv.listen(4173, '127.0.0.1', () => {
     migrationServer = srv;
   });
 }
 
 const app = express();
 app.disable('x-powered-by');
-app.use(createSecurityMiddleware(PORT));
+app.use(createSecurityMiddleware(PORT, { allowLan: ALLOW_LAN }));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -436,7 +461,11 @@ async function shutdown(exitCode = 0) {
   process.exit(exitCode);
 }
 
-app.post('/api/shutdown', (_req, res) => {
+app.post('/api/shutdown', (req, res) => {
+  if (!isLoopbackAddress(req.socket?.remoteAddress || '')) {
+    res.status(403).json({ error: 'Forbidden: shutdown is only allowed from localhost' });
+    return;
+  }
   res.json({ ok: true });
   setImmediate(() => {
     void shutdown(0);
@@ -471,7 +500,13 @@ app.use((err, _req, res, _next) => {
 
 const server = app.listen(PORT, HOST, () => {
   startMigrationServerIfNeeded();
-  console.log(`Mosaic server listening at http://${HOST}:${PORT}`);
+  console.log(`Mosaic server listening:`);
+  console.log(`  Local:   http://127.0.0.1:${PORT}`);
+  if (ALLOW_LAN) {
+    for (const ip of getLanIPv4Addresses()) {
+      console.log(`  Network: http://${ip}:${PORT}`);
+    }
+  }
 });
 
 process.on('SIGINT', () => {

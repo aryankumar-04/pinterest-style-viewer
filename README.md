@@ -109,6 +109,7 @@ A quick look at Mosaic running locally across its gallery, expanded view, lightb
 - **Search & Folder Chips**: Sticky top search pill filters across image filenames and folder names, paired with clearable active-folder filter chips.
 - **Expanded View**: Click any pin to open an embedded hero card alongside related images from the same root folder on desktop, or a dedicated hero stage above a *"More like this"* masonry grid on tablet and mobile (`Esc` returns back).
 - **Large Image Overlay**: Full-screen blurred lightbox with keyboard navigation (`ArrowLeft` / `ArrowRight`, `Esc`), focus trapping (`Tab` / `Shift+Tab`), `1x`–`4x` zoom (`+`/`-` buttons/keys, scroll wheel, or double-click toggle), pointer-drag panning, and **Copy file name**.
+- **Video Support**: Now supports videos with a custom progress bar and a mute button.
 
 ### ❤️ Likes
 - **One-Click Favoriting**: Toggle likes directly from pin cards, the expanded view toolbar, or the full-screen overlay.

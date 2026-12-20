@@ -1,0 +1,118 @@
+.hitArea {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Generous touch target around the progress bar on touch/mobile devices */
+.hitArea::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+
+.hitArea:focus-visible {
+  outline: none;
+}
+
+.hitArea:focus-visible .track {
+  height: 6px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
+.track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: visible;
+  transition: height 120ms ease;
+}
+
+.hitArea:hover .track,
+.dragging .track {
+  height: 6px;
+}
+
+.buffered {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.48);
+  pointer-events: none;
+}
+
+.played {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  border-radius: 9999px;
+  background: #ff0033;
+  pointer-events: none;
+}
+
+/* 44px minimum touch grab area centered on the scrubber position */
+.handleHit {
+  position: absolute;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.handleDot {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #ff0033;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transform: scale(0);
+  transition: transform 120ms ease;
+}
+
+.hitArea:hover .handleDot,
+.hitArea:focus-visible .handleDot,
+.dragging .handleDot {
+  transform: scale(1);
+}
+
+@media (hover: none), (max-width: 640px) {
+  .hitArea {
+    height: 44px;
+    padding: 0 2px;
+  }
+
+  .hitArea::before {
+    inset: 0;
+  }
+
+  .track {
+    height: 5px;
+  }
+
+  .handleDot {
+    width: 15px;
+    height: 15px;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .handleDot {
+    transition: none;
+  }
+}

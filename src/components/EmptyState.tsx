@@ -5,7 +5,9 @@ import {
   ImageOff,
   Loader2,
   Search,
+  VideoOff,
 } from 'lucide-react';
+import type { MediaFilter } from '../types/mosaic';
 import styles from './EmptyState.module.css';
 
 export type EmptyStateVariant =
@@ -14,7 +16,8 @@ export type EmptyStateVariant =
   | 'scanning'
   | 'no-images'
   | 'no-likes'
-  | 'no-results';
+  | 'no-results'
+  | 'no-media';
 
 export interface EmptyStateProps {
   variant: EmptyStateVariant;
@@ -22,10 +25,12 @@ export interface EmptyStateProps {
   folderPath?: string;
   scanCount?: number;
   searchQuery?: string;
+  mediaFilter?: MediaFilter;
   errorMessage?: string | null;
   onPickFolder?: () => void;
   onLocateFolder?: () => void;
   onClearSearch?: () => void;
+  onResetMediaFilter?: () => void;
   onGoHome?: () => void;
 }
 
@@ -35,10 +40,12 @@ export function EmptyState({
   folderPath,
   scanCount,
   searchQuery,
+  mediaFilter,
   errorMessage,
   onPickFolder,
   onLocateFolder,
   onClearSearch,
+  onResetMediaFilter,
   onGoHome,
 }: EmptyStateProps) {
   const renderIcon = () => {
@@ -62,6 +69,12 @@ export function EmptyState({
         return <Heart size={24} strokeWidth={1.9} aria-hidden="true" />;
       case 'no-results':
         return <Search size={24} strokeWidth={1.9} aria-hidden="true" />;
+      case 'no-media':
+        return mediaFilter === 'video' ? (
+          <VideoOff size={24} strokeWidth={1.9} aria-hidden="true" />
+        ) : (
+          <ImageOff size={24} strokeWidth={1.9} aria-hidden="true" />
+        );
     }
   };
 
@@ -125,15 +138,31 @@ export function EmptyState({
         };
       case 'no-results':
         return {
-          title: 'No matching images',
+          title: 'No matching items',
           description: searchQuery
-            ? `No images matched "${searchQuery}". Try another keyword or clear your filter.`
-            : 'No images matched your current filter.',
+            ? `No items matched "${searchQuery}". Try another keyword or clear your filter.`
+            : 'No items matched your current filter.',
           primaryLabel: onClearSearch ? 'Clear search' : undefined,
           onPrimary: onClearSearch,
+          secondaryLabel: onResetMediaFilter ? 'Show all' : undefined,
+          onSecondary: onResetMediaFilter,
+        };
+      case 'no-media': {
+        const label =
+          mediaFilter === 'video'
+            ? 'videos'
+            : mediaFilter === 'image'
+              ? 'photos'
+              : 'items';
+        return {
+          title: `No ${label} in this view`,
+          description: `There are no ${label} matching the current folder or selection.`,
+          primaryLabel: onResetMediaFilter ? 'Show all' : undefined,
+          onPrimary: onResetMediaFilter,
           secondaryLabel: undefined,
           onSecondary: undefined,
         };
+      }
     }
   };
 

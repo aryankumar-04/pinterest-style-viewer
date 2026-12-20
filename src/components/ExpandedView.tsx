@@ -7,6 +7,7 @@ import {
   Loader2,
   Maximize2,
   MoreHorizontal,
+  VideoOff,
 } from 'lucide-react';
 import type { ColumnSize, ImageItem } from '../types/mosaic';
 import {
@@ -15,8 +16,10 @@ import {
   MOBILE_BREAKPOINT,
   type FeaturedCardBox,
 } from '../utils/masonry';
+import { isVideoItem, pauseActiveVideo } from '../utils/media';
 import { LargeViewOverlay } from './LargeViewOverlay';
 import { MasonryGrid } from './MasonryGrid';
+import { VideoPlayer } from './VideoPlayer';
 import styles from './ExpandedView.module.css';
 
 export interface ExpandedViewProps {
@@ -96,6 +99,7 @@ export function ExpandedView({
   onCopyName,
   initialLargeView = false,
 }: ExpandedViewProps) {
+  const isVideo = isVideoItem(item);
   const [fullUrl, setFullUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [loadedRatio, setLoadedRatio] = useState<number | null>(null);
@@ -129,6 +133,7 @@ export function ExpandedView({
   }, [columnSize]);
 
   useEffect(() => {
+    pauseActiveVideo();
     setLoadedRatio(null);
     setOverlayItemId(item.id);
     setIsLargeViewOpen(Boolean(initialLargeView));
@@ -165,9 +170,6 @@ export function ExpandedView({
     };
   }, [actionMenuOpen]);
 
-  const itemRef = useRef(item);
-  itemRef.current = item;
-
   useEffect(() => {
     let cancelled = false;
     let createdUrl: string | null = null;
@@ -175,7 +177,7 @@ export function ExpandedView({
     setStatus('loading');
     setFullUrl(null);
 
-    loadFullImageUrl(itemRef.current)
+    loadFullImageUrl(item)
       .then((url) => {
         if (cancelled) {
           if (url.startsWith('blob:')) {
@@ -199,7 +201,7 @@ export function ExpandedView({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [item.id, item.lastModified, item.size, loadFullImageUrl]);
+  }, [item, item.id, item.lastModified, item.size, loadFullImageUrl]);
 
   const gridItems = useMemo(
     () => surroundingItems.filter((entry) => entry.id !== item.id),
@@ -290,6 +292,17 @@ export function ExpandedView({
     [item.id, onDimensionsKnown],
   );
 
+  const handleVideoMetadata = useCallback(
+    (width: number, height: number) => {
+      if (width > 0 && height > 0) {
+        const ratio = width / height;
+        setLoadedRatio(ratio);
+        onDimensionsKnown(item.id, width, height);
+      }
+    },
+    [item.id, onDimensionsKnown],
+  );
+
   const handleImageError = useCallback(() => {
     setStatus('error');
   }, []);
@@ -299,6 +312,7 @@ export function ExpandedView({
       if (status !== 'loaded' || !fullUrl) {
         return;
       }
+      pauseActiveVideo();
       largeViewTriggerRef.current = event.currentTarget;
       setOverlayItemId(item.id);
       setIsLargeViewOpen(true);
@@ -307,6 +321,7 @@ export function ExpandedView({
   );
 
   const handleCloseLargeView = useCallback(() => {
+    pauseActiveVideo();
     setIsLargeViewOpen(false);
     setOverlayItemId(item.id);
     window.requestAnimationFrame(() => {
@@ -322,12 +337,14 @@ export function ExpandedView({
 
   const handleOverlayPrev = useCallback(() => {
     if (overlayIndex > 0) {
+      pauseActiveVideo();
       setOverlayItemId(pageOrder[overlayIndex - 1].id);
     }
   }, [overlayIndex, pageOrder]);
 
   const handleOverlayNext = useCallback(() => {
     if (overlayIndex < pageOrder.length - 1) {
+      pauseActiveVideo();
       setOverlayItemId(pageOrder[overlayIndex + 1].id);
     }
   }, [overlayIndex, pageOrder]);
@@ -406,37 +423,61 @@ export function ExpandedView({
 
               {status === 'error' && (
                 <div className={styles.placeholder}>
-                  <ImageOff size={28} strokeWidth={1.75} />
-                  <span className={styles.placeholderText}>
-                    Could not display this image file.
-                  </span>
+                  {isVideo ? (
+                    <>
+                      <VideoOff size={28} strokeWidth={1.75} />
+                      <span className={styles.placeholderText}>
+                        Can&apos;t play this video file.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ImageOff size={28} strokeWidth={1.75} />
+                      <span className={styles.placeholderText}>
+                        Could not display this image file.
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
 
               {status === 'loaded' && fullUrl && (
                 <>
-                  <img
-                    ref={imgRef}
-                    src={fullUrl}
-                    alt={item.name}
-                    className={styles.imageFit}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`View ${item.name} larger`}
-                    onClick={handleOpenLargeView}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        handleOpenLargeView(event);
-                      }
-                    }}
-                    onLoad={handleImageLoad}
-                    onError={handleImageError}
-                    draggable={false}
-                  />
+                  {isVideo ? (
+                    <VideoPlayer
+                      key={item.id}
+                      videoId={item.id}
+                      src={fullUrl}
+                      label={item.name}
+                      autoPlay
+                      enableGlobalHotkeys={!isLargeViewOpen}
+                      onLoadedMetadata={handleVideoMetadata}
+                      onError={handleImageError}
+                    />
+                  ) : (
+                    <img
+                      ref={imgRef}
+                      src={fullUrl}
+                      alt={item.name}
+                      className={styles.imageFit}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View ${item.name} larger`}
+                      onClick={handleOpenLargeView}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          handleOpenLargeView(event);
+                        }
+                      }}
+                      onLoad={handleImageLoad}
+                      onError={handleImageError}
+                      draggable={false}
+                    />
+                  )}
                   <button
                     type="button"
-                    className={styles.viewLargerButton}
+                    className={`${styles.viewLargerButton} ${isVideo ? styles.viewLargerAboveControls : ''}`}
                     onClick={handleOpenLargeView}
                     aria-label={`View ${item.name} larger`}
                   >
@@ -455,7 +496,10 @@ export function ExpandedView({
       handleImageError,
       handleImageLoad,
       handleOpenLargeView,
+      handleVideoMetadata,
+      isLargeViewOpen,
       isLiked,
+      isVideo,
       item,
       onBack,
       onCopyName,
@@ -505,28 +549,54 @@ export function ExpandedView({
                   className={styles.mobilePlaceholder}
                   style={isTablet ? undefined : { aspectRatio: String(resolvedAspectRatio) }}
                 >
-                  <ImageOff size={28} strokeWidth={1.75} />
-                  <span className={styles.placeholderText}>
-                    Could not display this image file.
-                  </span>
+                  {isVideo ? (
+                    <>
+                      <VideoOff size={28} strokeWidth={1.75} />
+                      <span className={styles.placeholderText}>
+                        Can&apos;t play this video file.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ImageOff size={28} strokeWidth={1.75} />
+                      <span className={styles.placeholderText}>
+                        Could not display this image file.
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
 
               {status === 'loaded' && fullUrl && (
                 <>
-                  <img
-                    ref={imgRef}
-                    src={fullUrl}
-                    alt={item.name}
-                    className={isTablet ? styles.tabletImage : styles.mobileImage}
-                    onClick={handleOpenLargeView}
-                    onLoad={handleImageLoad}
-                    onError={handleImageError}
-                    draggable={false}
-                  />
+                  {isVideo ? (
+                    <VideoPlayer
+                      key={item.id}
+                      videoId={item.id}
+                      src={fullUrl}
+                      label={item.name}
+                      autoPlay
+                      enableGlobalHotkeys={!isLargeViewOpen}
+                      className={isTablet ? styles.tabletVideoBox : styles.mobileVideoBox}
+                      videoClassName={isTablet ? styles.tabletImage : styles.mobileVideo}
+                      onLoadedMetadata={handleVideoMetadata}
+                      onError={handleImageError}
+                    />
+                  ) : (
+                    <img
+                      ref={imgRef}
+                      src={fullUrl}
+                      alt={item.name}
+                      className={isTablet ? styles.tabletImage : styles.mobileImage}
+                      onClick={handleOpenLargeView}
+                      onLoad={handleImageLoad}
+                      onError={handleImageError}
+                      draggable={false}
+                    />
+                  )}
                   <button
                     type="button"
-                    className={styles.viewLargerButton}
+                    className={`${styles.viewLargerButton} ${isVideo ? styles.viewLargerAboveControls : ''}`}
                     onClick={handleOpenLargeView}
                     aria-label={`View ${item.name} larger`}
                   >

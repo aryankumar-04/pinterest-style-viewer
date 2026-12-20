@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, Heart, ImageOff, Maximize2, MoreHorizontal } from 'lucide-react';
+import { Copy, Heart, ImageOff, Maximize2, MoreHorizontal, Play, VideoOff } from 'lucide-react';
 import type { ImageItem } from '../types/mosaic';
+import {
+  formatDuration,
+  isVideoItem,
+  releaseVideoElement,
+  withVideoPreviewFragment,
+} from '../utils/media';
 import styles from './PinCard.module.css';
 
 export interface PinCardProps {
@@ -34,13 +40,19 @@ function PinCardComponent({
   onToggleLike,
   onCopyName,
 }: PinCardProps) {
+  const isVideo = isVideoItem(item);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<ThumbnailStatus>('loading');
   const [imgReady, setImgReady] = useState(false);
+  const [durationLabel, setDurationLabel] = useState<string>('');
+  const [isNearViewport, setIsNearViewport] = useState<boolean>(
+    () => typeof IntersectionObserver === 'undefined',
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuFlipUp, setMenuFlipUp] = useState(false);
 
   const cardRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -55,21 +67,67 @@ function PinCardComponent({
   dimensionsRef.current = onDimensionsKnown;
 
   useEffect(() => {
+    if (!isVideo) {
+      return;
+    }
+    const node = cardRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setIsNearViewport(entry.isIntersecting);
+        }
+      },
+      { rootMargin: '400px' },
+    );
+
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isVideo]);
+
+  useEffect(() => {
+    if (isVideo && !isNearViewport && videoRef.current) {
+      releaseVideoElement(videoRef.current);
+      setImgReady(false);
+    }
+  }, [isVideo, isNearViewport]);
+
+  useEffect(() => {
     let cancelled = false;
+    let createdBlobUrl: string | null = null;
     const currentId = item.id;
 
     setThumbUrl(null);
     setStatus('loading');
     setImgReady(false);
+    setDurationLabel('');
     setMenuOpen(false);
+
+    if (isVideo && !isNearViewport) {
+      return;
+    }
 
     acquireRef
       .current(item)
       .then((result) => {
-        if (cancelled) return;
+        if (cancelled) {
+          if (result?.url?.startsWith('blob:')) {
+            URL.revokeObjectURL(result.url);
+          }
+          return;
+        }
         if (!result || !result.url) {
           setStatus('error');
           return;
+        }
+        if (result.url.startsWith('blob:')) {
+          createdBlobUrl = result.url;
         }
         setThumbUrl(result.url);
         setStatus('loaded');
@@ -84,11 +142,17 @@ function PinCardComponent({
 
     return () => {
       cancelled = true;
+      if (videoRef.current) {
+        releaseVideoElement(videoRef.current);
+      }
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
       cancelRef.current(currentId);
       releaseRef.current(currentId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, item.lastModified, item.size]);
+  }, [item.id, item.lastModified, item.size, isVideo, isNearViewport]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -182,7 +246,34 @@ function PinCardComponent({
       onKeyDown={handleCardKeyDown}
     >
       <div className={styles.mediaFrame}>
-        {status === 'loaded' && thumbUrl && (
+        {status === 'loaded' && thumbUrl && isVideo && isNearViewport && (
+          <video
+            ref={videoRef}
+            src={withVideoPreviewFragment(thumbUrl)}
+            preload="metadata"
+            muted
+            playsInline
+            disablePictureInPicture
+            controls={false}
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            className={`${styles.image} ${imgReady ? styles.imageVisible : ''}`}
+            onContextMenu={(e) => e.preventDefault()}
+            onLoadedMetadata={(e) => {
+              const video = e.currentTarget;
+              if (video.videoWidth > 0 && video.videoHeight > 0) {
+                dimensionsRef.current(item.id, video.videoWidth, video.videoHeight);
+              }
+              if (Number.isFinite(video.duration) && video.duration > 0) {
+                setDurationLabel(formatDuration(video.duration));
+              }
+              setImgReady(true);
+            }}
+            onLoadedData={() => setImgReady(true)}
+            onError={() => setStatus('error')}
+          />
+        )}
+
+        {status === 'loaded' && thumbUrl && !isVideo && (
           <img
             src={thumbUrl}
             alt={item.name}
@@ -205,7 +296,21 @@ function PinCardComponent({
 
         {status === 'error' && (
           <div className={styles.errorState} aria-hidden="true">
-            <ImageOff size={22} strokeWidth={1.75} />
+            {isVideo ? (
+              <>
+                <VideoOff size={22} strokeWidth={1.75} />
+                <span className={styles.errorText}>Can&apos;t play</span>
+              </>
+            ) : (
+              <ImageOff size={22} strokeWidth={1.75} />
+            )}
+          </div>
+        )}
+
+        {isVideo && status !== 'error' && (
+          <div className={styles.videoBadge} aria-hidden="true">
+            <Play size={11} strokeWidth={2.5} fill="currentColor" />
+            {durationLabel && <span>{durationLabel}</span>}
           </div>
         )}
 

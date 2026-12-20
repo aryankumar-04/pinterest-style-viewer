@@ -1,4 +1,5 @@
 import type { ImageItem } from '../types/mosaic';
+import { isVideoItem } from '../utils/media';
 import { getFullImageUrl, getThumbUrl } from './apiClient';
 
 export interface ThumbnailResult {
@@ -19,7 +20,7 @@ export async function acquireThumbnail(item: ImageItem): Promise<ThumbnailResult
         : 0;
 
   return {
-    url: getThumbUrl(item),
+    url: isVideoItem(item) ? getFullImageUrl(item) : getThumbUrl(item),
     width,
     height,
     aspectRatio,

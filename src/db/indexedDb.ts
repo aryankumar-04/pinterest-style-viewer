@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: MosaicSettings = {
   sortOrder: 'name',
   columnSize: 'standard',
   theme: 'system',
+  mediaFilter: 'all',
 };
 
 export interface LegacyBrowserData {

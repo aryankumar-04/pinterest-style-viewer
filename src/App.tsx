@@ -34,6 +34,7 @@ import type {
   FolderSummary,
   ImageItem,
   LibraryFolderEntry,
+  MediaFilter,
   MosaicSettings,
   NavTab,
   ServerState,
@@ -41,6 +42,7 @@ import type {
   ThemeMode,
   ToastMessage,
 } from './types/mosaic';
+import { isVideoItem, pauseActiveVideo } from './utils/media';
 import { AccountSheet } from './components/AccountSheet';
 import { BottomNav } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -86,13 +88,52 @@ function createPageId(): string {
   return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function buildPageUrl(page: PageSnapshot): string {
+function buildPageUrl(page: PageSnapshot, mediaFilter?: MediaFilter): string {
   if (typeof window === 'undefined') {
     return '/';
   }
   const url = new URL(window.location.href);
   url.searchParams.set('p', page.pageId);
+  if (mediaFilter !== undefined) {
+    if (mediaFilter === 'video') {
+      url.searchParams.set('type', 'video');
+    } else if (mediaFilter === 'image') {
+      url.searchParams.set('type', 'photo');
+    } else {
+      url.searchParams.delete('type');
+    }
+  }
   return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function readInitialMediaFilter(): MediaFilter {
+  if (typeof window !== 'undefined') {
+    try {
+      const param = new URL(window.location.href).searchParams.get('type')?.toLowerCase();
+      if (param === 'video') return 'video';
+      if (param === 'photo' || param === 'image') return 'image';
+      if (param === 'all') return 'all';
+    } catch {
+      // Ignore invalid URLs
+    }
+    try {
+      const stored = localStorage.getItem('mosaic-media-filter');
+      if (stored === 'all' || stored === 'image' || stored === 'video') {
+        return stored;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  return 'all';
+}
+
+function matchesMediaFilter(item: ImageItem, filter: MediaFilter): boolean {
+  if (filter === 'all') {
+    return true;
+  }
+  const isVideo = isVideoItem(item);
+  return filter === 'video' ? isVideo : !isVideo;
 }
 
 function isValidSortOrder(value: unknown): value is SortOrder {
@@ -140,13 +181,15 @@ function isValidPageSnapshot(raw: unknown): raw is PageSnapshot {
   return true;
 }
 
-function hashStringWithSeed(value: string, seed: number): number {
-  let hash = 2166136261 ^ seed;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+function fisherYatesShuffle<T>(source: T[]): T[] {
+  const copy = [...source];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
   }
-  return hash >>> 0;
+  return copy;
 }
 
 function createRandomSeed(): number {
@@ -156,7 +199,7 @@ function createRandomSeed(): number {
 function sortItemsWithMode(
   source: ImageItem[],
   sortOrder: SortOrder,
-  randomSeed: number,
+  randomRanks: Map<string, number>,
 ): ImageItem[] {
   const copy = [...source];
   if (sortOrder === 'newest') {
@@ -169,7 +212,8 @@ function sortItemsWithMode(
   } else if (sortOrder === 'random') {
     copy.sort(
       (a, b) =>
-        hashStringWithSeed(a.id, randomSeed) - hashStringWithSeed(b.id, randomSeed) ||
+        (randomRanks.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (randomRanks.get(b.id) ?? Number.MAX_SAFE_INTEGER) ||
         naturalCompare(a.id, b.id),
     );
   } else {
@@ -187,6 +231,7 @@ function filterItemsByScope(
   source: ImageItem[],
   scope: PageCollectionScope,
   likedSet: Set<string>,
+  mediaFilter: MediaFilter = 'all',
 ): ImageItem[] {
   const query = scope.searchQuery.trim().toLowerCase();
   return source.filter((item) => {
@@ -198,6 +243,10 @@ function filterItemsByScope(
       scope.folderFilterId !== null &&
       item.folderId !== scope.folderFilterId
     ) {
+      return false;
+    }
+
+    if (!matchesMediaFilter(item, mediaFilter)) {
       return false;
     }
 
@@ -269,7 +318,11 @@ function readLegacyDataFrom4173Iframe(timeoutMs = 1500): Promise<LegacyBrowserDa
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) {
     return Promise.resolve(null);
   }
-  if (window.location.origin === 'http://127.0.0.1:4173') {
+  const host = window.location.hostname;
+  if (
+    window.location.origin === 'http://127.0.0.1:4173' ||
+    (host !== '127.0.0.1' && host !== 'localhost')
+  ) {
     return Promise.resolve(null);
   }
 
@@ -435,6 +488,8 @@ function createInitialPageFromHistory(): {
     return {
       page: {
         ...state,
+        // Never reuse saved random seed across page reloads
+        randomSeed: createRandomSeed(),
         scope: normalizedScope,
         scrollY: typeof state.scrollY === 'number' && state.scrollY >= 0 ? state.scrollY : 0,
         loadedCount:
@@ -488,23 +543,20 @@ export function App() {
   const [settings, setSettings] = useState<MosaicSettings>(() => ({
     ...DEFAULT_SETTINGS,
     theme: readInitialTheme(),
+    mediaFilter: readInitialMediaFilter(),
   }));
   const [aspectRatios, setAspectRatios] = useState<Map<string, number>>(() => new Map());
 
   const [currentPage, setCurrentPage] = useState<PageSnapshot>(
     () => initialHistoryRef.current!.page,
   );
+  const [shuffleNonce, setShuffleNonce] = useState<number>(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const restoredFromHistoryRef = useRef<boolean>(
     initialHistoryRef.current.restoredFromHistory,
   );
-  const homeFeedSeedRef = useRef<number>(
-    initialHistoryRef.current.page.type === 'feed' &&
-      initialHistoryRef.current.page.tab === 'home'
-      ? initialHistoryRef.current.page.randomSeed
-      : createRandomSeed(),
-  );
+  const homeFeedSeedRef = useRef<number>(createRandomSeed());
   const homeFeedScrollRef = useRef<number>(
     initialHistoryRef.current.page.type === 'feed' &&
       initialHistoryRef.current.page.tab === 'home'
@@ -649,17 +701,25 @@ export function App() {
     if (pendingTheme) {
       merged.theme = pendingTheme.value as MosaicSettings['theme'];
     }
+    const pendingMediaFilter = pendingSettingsRef.current.mediaFilter;
+    if (pendingMediaFilter) {
+      merged.mediaFilter = pendingMediaFilter.value as MediaFilter;
+    } else {
+      merged.mediaFilter = merged.mediaFilter ?? readInitialMediaFilter();
+    }
 
     setSettings((prev) => {
       if (
         prev.sortOrder === merged.sortOrder &&
         prev.columnSize === merged.columnSize &&
-        prev.theme === merged.theme
+        prev.theme === merged.theme &&
+        (prev.mediaFilter ?? 'all') === (merged.mediaFilter ?? 'all')
       ) {
         return prev;
       }
       if (merged.sortOrder === 'random' && prev.sortOrder !== 'random') {
         homeFeedSeedRef.current = createRandomSeed();
+        setShuffleNonce((n) => n + 1);
       }
       return merged;
     });
@@ -710,6 +770,7 @@ export function App() {
       if (bumpRandomSeed) {
         const newSeed = createRandomSeed();
         homeFeedSeedRef.current = newSeed;
+        setShuffleNonce((n) => n + 1);
         const active = currentPageRef.current;
         if (active.type === 'feed' && active.tab === 'home') {
           const updated: PageSnapshot = { ...active, randomSeed: newSeed };
@@ -1343,6 +1404,7 @@ export function App() {
         pendingSettingsRef.current.sortOrder = { value: next.sortOrder, seq };
         if (next.sortOrder === 'random') {
           homeFeedSeedRef.current = createRandomSeed();
+          setShuffleNonce((n) => n + 1);
         }
       }
 
@@ -1360,6 +1422,21 @@ export function App() {
         fieldTimestamps.theme = updatedAt;
         fieldSeqs.theme = seq;
         pendingSettingsRef.current.theme = { value: next.theme, seq };
+      }
+
+      const prevMediaFilter = prev.mediaFilter ?? 'all';
+      const nextMediaFilter = next.mediaFilter ?? 'all';
+      if (nextMediaFilter !== prevMediaFilter) {
+        const seq = ++settingsSeqRef.current;
+        patch.mediaFilter = nextMediaFilter;
+        fieldTimestamps.mediaFilter = updatedAt;
+        fieldSeqs.mediaFilter = seq;
+        pendingSettingsRef.current.mediaFilter = { value: nextMediaFilter, seq };
+        try {
+          localStorage.setItem('mosaic-media-filter', nextMediaFilter);
+        } catch {
+          // ignore storage access errors
+        }
       }
 
       setSettings(next);
@@ -1459,6 +1536,9 @@ export function App() {
       if (targetFolder && targetFolder.status === 'missing') {
         showToast('Folder not found on disk');
         return;
+      }
+      if (settingsRef.current.sortOrder === 'random') {
+        setShuffleNonce((n) => n + 1);
       }
       pushPage({
         mosaicHistory: true,
@@ -1573,6 +1653,9 @@ export function App() {
     if (current.scope.kind !== 'home' || current.scope.folderFilterId === null) {
       return;
     }
+    if (settingsRef.current.sortOrder === 'random') {
+      setShuffleNonce((n) => n + 1);
+    }
     const updated: PageSnapshot = {
       ...current,
       scope: { ...current.scope, folderFilterId: null },
@@ -1607,23 +1690,94 @@ export function App() {
     return likedIds;
   }, [currentPage.pageId, currentPage.scope.kind, currentPage.type, likedIds]);
 
+  const mediaFilter: MediaFilter = settings.mediaFilter ?? 'all';
+
+  const handleMediaFilterChange = useCallback(
+    (nextFilter: MediaFilter) => {
+      pauseActiveVideo();
+      const prev = settingsRef.current;
+      if ((prev.mediaFilter ?? 'all') !== nextFilter) {
+        handleUpdateSettings({ ...prev, mediaFilter: nextFilter });
+      }
+      const current = currentPageRef.current;
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(current, '', buildPageUrl(current, nextFilter));
+      }
+      if (current.type === 'image' && current.imageId) {
+        const openItem = itemsById.get(current.imageId);
+        if (!openItem || !matchesMediaFilter(openItem, nextFilter)) {
+          handleBackFromExpanded();
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    [handleBackFromExpanded, handleUpdateSettings, itemsById],
+  );
+
+  const scopeMediaCounts = useMemo(() => {
+    let imageCount = 0;
+    let videoCount = 0;
+    const scope = currentPage.scope;
+    for (const item of items) {
+      if (scope.kind === 'liked') {
+        if (!currentLikedCollectionSet.has(item.id)) {
+          continue;
+        }
+      } else if (scope.folderFilterId !== null && item.folderId !== scope.folderFilterId) {
+        continue;
+      }
+      if (isVideoItem(item)) {
+        videoCount += 1;
+      } else {
+        imageCount += 1;
+      }
+    }
+    return {
+      all: imageCount + videoCount,
+      image: imageCount,
+      video: videoCount,
+    };
+  }, [currentLikedCollectionSet, currentPage.scope, items]);
+
+  const activeFolderFilterId =
+    currentPage.scope.kind === 'home' ? currentPage.scope.folderFilterId : null;
+
+  // Fresh in-memory Fisher-Yates shuffle on every load/refresh, folder change,
+  // rescan, or sort switch to random. Never persisted to localStorage or history.
+  const randomRanks = useMemo(() => {
+    const ranks = new Map<string, number>();
+    if (currentPage.sortOrder !== 'random' || items.length === 0) {
+      return ranks;
+    }
+    const shuffled = fisherYatesShuffle(items);
+    for (let i = 0; i < shuffled.length; i += 1) {
+      ranks.set(shuffled[i].id, i);
+    }
+    return ranks;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, currentPage.sortOrder, shuffleNonce, activeFolderFilterId]);
+
   const orderedPageCollection = useMemo(() => {
     const filtered = filterItemsByScope(
       items,
       currentPage.scope,
       currentLikedCollectionSet,
+      mediaFilter,
     );
     return sortItemsWithMode(
       filtered,
       currentPage.sortOrder,
-      currentPage.randomSeed,
+      randomRanks,
     );
   }, [
     currentLikedCollectionSet,
-    currentPage.randomSeed,
     currentPage.scope,
     currentPage.sortOrder,
     items,
+    mediaFilter,
+    randomRanks,
   ]);
 
   const expandedItem = useMemo(() => {
@@ -1643,6 +1797,9 @@ export function App() {
       if (entry.folderId !== expandedItem.folderId) {
         return false;
       }
+      if (!matchesMediaFilter(entry, mediaFilter)) {
+        return false;
+      }
       if (!query) {
         return true;
       }
@@ -1657,7 +1814,7 @@ export function App() {
     const orderedRelated = sortItemsWithMode(
       sameFolder,
       currentPage.sortOrder,
-      currentPage.randomSeed,
+      randomRanks,
     );
 
     if (currentPage.sortOrder === 'name' || currentPage.sortOrder === 'newest') {
@@ -1677,12 +1834,13 @@ export function App() {
     );
   }, [
     currentPage.imageId,
-    currentPage.randomSeed,
     currentPage.scope.searchQuery,
     currentPage.sortOrder,
     currentPage.type,
     expandedItem,
     items,
+    mediaFilter,
+    randomRanks,
   ]);
 
   const activeFolderFilterLabel = useMemo(() => {
@@ -1805,12 +1963,10 @@ export function App() {
             currentPage.scope.kind === 'home' ? activeFolderFilterLabel : null
           }
           onClearFolderFilter={handleClearFolderFilter}
+          mediaFilter={mediaFilter}
+          onMediaFilterChange={handleMediaFilterChange}
+          mediaCounts={scopeMediaCounts}
           totalCount={totalForSearch}
-          placeholder={
-            activeTab === 'liked' && currentPage.type !== 'image'
-              ? 'Search liked images'
-              : undefined
-          }
           onSubmit={currentPage.type === 'image' ? handleSearchSubmit : undefined}
           hideOnMobile={currentPage.type === 'image'}
         />
@@ -1842,7 +1998,17 @@ export function App() {
             <EmptyState
               variant="no-results"
               searchQuery={searchQuery}
+              mediaFilter={mediaFilter}
               onClearSearch={() => handleSearchChange('')}
+              onResetMediaFilter={
+                mediaFilter !== 'all' ? () => handleMediaFilterChange('all') : undefined
+              }
+            />
+          ) : mediaFilter !== 'all' && scopeMediaCounts.all > 0 ? (
+            <EmptyState
+              variant="no-media"
+              mediaFilter={mediaFilter}
+              onResetMediaFilter={() => handleMediaFilterChange('all')}
             />
           ) : (
             <EmptyState
@@ -1851,14 +2017,26 @@ export function App() {
             />
           )
         ) : orderedPageCollection.length === 0 ? (
-          <EmptyState
-            variant="no-results"
-            searchQuery={searchQuery || activeFolderFilterLabel || undefined}
-            onClearSearch={() => {
-              handleSearchChange('');
-              handleClearFolderFilter();
-            }}
-          />
+          !normalizedQuery && mediaFilter !== 'all' ? (
+            <EmptyState
+              variant="no-media"
+              mediaFilter={mediaFilter}
+              onResetMediaFilter={() => handleMediaFilterChange('all')}
+            />
+          ) : (
+            <EmptyState
+              variant="no-results"
+              searchQuery={searchQuery || activeFolderFilterLabel || undefined}
+              mediaFilter={mediaFilter}
+              onClearSearch={() => {
+                handleSearchChange('');
+                handleClearFolderFilter();
+              }}
+              onResetMediaFilter={
+                mediaFilter !== 'all' ? () => handleMediaFilterChange('all') : undefined
+              }
+            />
+          )
         ) : (
           <MasonryGrid
             items={orderedPageCollection}

@@ -6,8 +6,13 @@ export type ColumnSize = 'compact' | 'standard' | 'large';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export type MediaType = 'image' | 'video';
+
+export type MediaFilter = 'all' | 'image' | 'video';
+
 export interface ImageItem {
   id: string;
+  type?: MediaType;
   folderId: string;
   libraryFolderName: string;
   name: string;
@@ -43,6 +48,7 @@ export interface MosaicSettings {
   sortOrder: SortOrder;
   columnSize: ColumnSize;
   theme: ThemeMode;
+  mediaFilter?: MediaFilter;
 }
 
 export type FolderPermissionState = 'none' | 'missing' | 'granted' | 'scanning' | 'error';

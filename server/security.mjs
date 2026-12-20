@@ -11,7 +11,125 @@ export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   '.bmp',
 ]);
 
+export const SUPPORTED_VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.webm',
+  '.mov',
+  '.m4v',
+  '.ogv',
+]);
+
+export const SUPPORTED_MEDIA_EXTENSIONS = new Set([
+  ...SUPPORTED_IMAGE_EXTENSIONS,
+  ...SUPPORTED_VIDEO_EXTENSIONS,
+]);
+
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+export function isLoopbackAddress(remoteAddress = '') {
+  return LOOPBACK_ADDRESSES.has(remoteAddress);
+}
+
+function extractIPv4(rawAddress = '') {
+  const normalized = rawAddress.trim().toLowerCase();
+  const candidate = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized;
+  const parts = candidate.split('.');
+  if (parts.length !== 4) {
+    return null;
+  }
+  const octets = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) {
+      return null;
+    }
+    const num = Number(part);
+    if (num < 0 || num > 255) {
+      return null;
+    }
+    octets.push(num);
+  }
+  return octets;
+}
+
+function isPrivateOrLoopbackIPv4(rawAddress = '') {
+  const octets = extractIPv4(rawAddress);
+  if (!octets) {
+    return false;
+  }
+  const [a, b] = octets;
+  if (a === 127 || a === 10) {
+    return true;
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return true;
+  }
+  if (a === 192 && b === 168) {
+    return true;
+  }
+  if (a === 169 && b === 254) {
+    return true;
+  }
+  return false;
+}
+
+function isPrivateOrLoopbackIPv6(rawAddress = '') {
+  const clean = rawAddress.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (clean === '::1') {
+    return true;
+  }
+  if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) {
+    return true;
+  }
+  return false;
+}
+
+function isLanOrLoopbackAddress(remoteAddress = '') {
+  if (isLoopbackAddress(remoteAddress)) {
+    return true;
+  }
+  return isPrivateOrLoopbackIPv4(remoteAddress) || isPrivateOrLoopbackIPv6(remoteAddress);
+}
+
+function parseHostAndPort(rawHost = '') {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith('[')) {
+    const closeIdx = trimmed.indexOf(']');
+    if (closeIdx === -1) {
+      return null;
+    }
+    const hostname = trimmed.slice(1, closeIdx);
+    const rest = trimmed.slice(closeIdx + 1);
+    if (!rest.startsWith(':')) {
+      return { hostname, port: '' };
+    }
+    return { hostname, port: rest.slice(1) };
+  }
+  const colonIdx = trimmed.lastIndexOf(':');
+  if (colonIdx === -1) {
+    return { hostname: trimmed, port: '' };
+  }
+  return {
+    hostname: trimmed.slice(0, colonIdx),
+    port: trimmed.slice(colonIdx + 1),
+  };
+}
+
+function isAllowedHostname(hostname, allowLan) {
+  if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1') {
+    return true;
+  }
+  if (!allowLan) {
+    return false;
+  }
+  return (
+    isPrivateOrLoopbackIPv4(hostname) ||
+    isPrivateOrLoopbackIPv6(hostname) ||
+    hostname.endsWith('.local')
+  );
+}
 
 function isSameOrSubpath(target, root) {
   const resolvedRoot = path.resolve(root);
@@ -24,25 +142,34 @@ function isSameOrSubpath(target, root) {
   return resolvedTarget.startsWith(rootPrefix);
 }
 
-export function createSecurityMiddleware(port = 4545) {
+export function createSecurityMiddleware(port = 4545, { allowLan = false } = {}) {
   const canonicalHost = `127.0.0.1:${port}`;
   const localhostHost = `localhost:${port}`;
-  const allowedHosts = new Set([canonicalHost, localhostHost]);
-  const allowedOrigins = new Set([
-    `http://${canonicalHost}`,
-    `http://${localhostHost}`,
-  ]);
+  const expectedPort = String(port);
 
   return function securityMiddleware(req, res, next) {
     const remoteAddress = req.socket?.remoteAddress || '';
-    if (!LOOPBACK_ADDRESSES.has(remoteAddress)) {
-      res.status(403).json({ error: 'Forbidden: loopback access only' });
+    const addressAllowed = allowLan
+      ? isLanOrLoopbackAddress(remoteAddress)
+      : isLoopbackAddress(remoteAddress);
+
+    if (!addressAllowed) {
+      res.status(403).json({
+        error: allowLan
+          ? 'Forbidden: local network access only'
+          : 'Forbidden: loopback access only',
+      });
       return;
     }
 
     const rawHost =
       typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
-    if (!allowedHosts.has(rawHost)) {
+    const parsedHost = parseHostAndPort(rawHost);
+    if (
+      !parsedHost ||
+      parsedHost.port !== expectedPort ||
+      !isAllowedHostname(parsedHost.hostname, allowLan)
+    ) {
       res.status(403).json({ error: 'Forbidden: invalid host header' });
       return;
     }
@@ -52,13 +179,28 @@ export function createSecurityMiddleware(port = 4545) {
         typeof req.headers.origin === 'string'
           ? req.headers.origin.trim().toLowerCase()
           : '';
-      if (!allowedOrigins.has(rawOrigin)) {
+      let originAllowed = false;
+      try {
+        const parsedOrigin = new URL(rawOrigin);
+        const originHost = parsedOrigin.hostname.replace(/^\[|\]$/g, '');
+        if (parsedOrigin.protocol === 'http:' && isAllowedHostname(originHost, allowLan)) {
+          originAllowed = allowLan ? true : parsedOrigin.port === expectedPort;
+        }
+      } catch {
+        originAllowed = false;
+      }
+
+      if (!originAllowed) {
         res.status(403).json({ error: 'Forbidden: invalid origin header' });
         return;
       }
     }
 
-    if (rawHost === localhostHost && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (
+      rawHost === localhostHost &&
+      isLoopbackAddress(remoteAddress) &&
+      (req.method === 'GET' || req.method === 'HEAD')
+    ) {
       res.redirect(302, `http://${canonicalHost}${req.originalUrl || '/'}`);
       return;
     }
@@ -103,7 +245,7 @@ export async function resolveSafeImagePath(rootDir, relativeId) {
   }
 
   const ext = path.extname(resolvedTarget).toLowerCase();
-  if (!SUPPORTED_IMAGE_EXTENSIONS.has(ext)) {
+  if (!SUPPORTED_MEDIA_EXTENSIONS.has(ext)) {
     throw makePathError('Unsupported file type', 403);
   }
 

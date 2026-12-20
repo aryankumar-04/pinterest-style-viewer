@@ -16,7 +16,7 @@
   height: 48px;
   background: var(--surface);
   border-radius: var(--radius-pill);
-  padding: 0 8px 0 16px;
+  padding: 0 6px 0 16px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -48,6 +48,7 @@
   font-size: 15px;
   font-weight: 400;
   color: var(--text);
+  text-overflow: ellipsis;
 }
 
 .input::placeholder {
@@ -89,6 +90,154 @@
 .clearButton:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.segmentedControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.segmentButton {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segmentButton:hover:not(.segmentActive) {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.segmentButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.segmentActive {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.segmentCount {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.segmentActive .segmentCount {
+  opacity: 0.78;
+}
+
+.dropdownWrapper {
+  position: relative;
+  display: none;
+  flex-shrink: 0;
+}
+
+.dropdownButton {
+  height: 36px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+.dropdownButton:hover {
+  background: var(--surface-hover);
+}
+
+.dropdownButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dropdownMenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 156px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-menu);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dropdownItem {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.dropdownItem:hover {
+  background: var(--surface);
+}
+
+.dropdownItemActive {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.dropdownItem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.dropdownCount {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
 }
 
 .folderChip {
@@ -137,6 +286,16 @@
   outline-offset: 1px;
 }
 
+@media (max-width: 900px) {
+  .segmentCount {
+    display: none;
+  }
+
+  .segmentButton {
+    padding: 0 10px;
+  }
+}
+
 @media (max-width: 640px) {
   .header {
     position: static;
@@ -153,15 +312,35 @@
   .searchPill {
     width: 100%;
     flex: 1 1 100%;
-    height: 42px;
-    padding: 0 8px 0 14px;
+    height: 46px;
+    padding: 0 4px 0 14px;
+    gap: 8px;
   }
 
   .input {
     font-size: 14px;
   }
 
+  .segmentedControl {
+    display: none;
+  }
+
+  .dropdownWrapper {
+    display: inline-flex;
+  }
+
+  .dropdownButton {
+    min-height: 38px;
+    height: 38px;
+  }
+
   .folderChip {
     max-width: 100%;
+  }
+}
+
+@media (hover: none) and (max-width: 1024px) {
+  .segmentButton {
+    min-height: 36px;
   }
 }

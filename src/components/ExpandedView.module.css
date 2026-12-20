@@ -98,6 +98,16 @@
   background: var(--view-larger-bg-hover);
 }
 
+.viewLargerAboveControls {
+  bottom: 78px;
+}
+
+@media (hover: none), (max-width: 640px) {
+  .viewLargerAboveControls {
+    bottom: 98px;
+  }
+}
+
 .placeholder {
   width: 100%;
   height: 100%;
@@ -185,6 +195,32 @@
   border-radius: 24px;
   cursor: zoom-in;
   user-select: none;
+}
+
+.mobileVideoBox {
+  width: 100%;
+  background: var(--surface);
+  border-radius: 24px;
+  overflow: hidden;
+  max-height: 90vh;
+  max-height: 90svh;
+}
+
+.tabletVideoBox {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.mobileVideo {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 90vh;
+  max-height: 90svh;
+  object-fit: contain;
+  border-radius: 24px;
 }
 
 .tabletImage {

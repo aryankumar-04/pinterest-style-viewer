@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Heart, Loader2, Minus, Plus, X } from 'lucide-react';
 import type { ImageItem } from '../types/mosaic';
+import { isVideoItem, pauseActiveVideo } from '../utils/media';
+import { VideoPlayer } from './VideoPlayer';
 import styles from './LargeViewOverlay.module.css';
 
 export interface LargeViewOverlayProps {
@@ -55,6 +57,7 @@ export function LargeViewOverlay({
   onToggleLike,
   onCopyName,
 }: LargeViewOverlayProps) {
+  const isVideo = isVideoItem(item);
   const [zoom, setZoom] = useState<number>(MIN_ZOOM);
   const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -68,6 +71,7 @@ export function LargeViewOverlay({
   const backdropPointerDownRef = useRef<boolean>(false);
 
   useEffect(() => {
+    pauseActiveVideo();
     setZoom(MIN_ZOOM);
     setPan({ x: 0, y: 0 });
     setIsDragging(false);
@@ -158,6 +162,9 @@ export function LargeViewOverlay({
     }
 
     const handleWheel = (event: WheelEvent) => {
+      if (isVideo) {
+        return;
+      }
       event.preventDefault();
       if (Math.abs(event.deltaY) < 0.01) {
         return;
@@ -170,7 +177,7 @@ export function LargeViewOverlay({
     return () => {
       overlayEl.removeEventListener('wheel', handleWheel);
     };
-  }, [applyZoomDelta]);
+  }, [applyZoomDelta, isVideo]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -231,13 +238,13 @@ export function LargeViewOverlay({
         return;
       }
 
-      if (event.key === '+' || event.key === '=') {
+      if (!isVideo && (event.key === '+' || event.key === '=')) {
         event.preventDefault();
         handleZoomIn();
         return;
       }
 
-      if (event.key === '-' || event.key === '_') {
+      if (!isVideo && (event.key === '-' || event.key === '_')) {
         event.preventDefault();
         handleZoomOut();
       }
@@ -247,7 +254,7 @@ export function LargeViewOverlay({
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [canNext, canPrev, handleZoomIn, handleZoomOut, onClose, onNext, onPrev]);
+  }, [canNext, canPrev, handleZoomIn, handleZoomOut, isVideo, onClose, onNext, onPrev]);
 
   const handleBackdropPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -406,21 +413,34 @@ export function LargeViewOverlay({
 
       <div ref={stageRef} className={styles.stage}>
         {imageUrl ? (
-          <img
-            ref={imgRef}
-            src={imageUrl}
-            alt={item.name}
-            className={imageClasses}
-            style={{
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-            }}
-            onPointerDown={handleImagePointerDown}
-            onPointerMove={handleImagePointerMove}
-            onPointerUp={finishImageDrag}
-            onPointerCancel={finishImageDrag}
-            onDoubleClick={handleImageDoubleClick}
-            draggable={false}
-          />
+          isVideo ? (
+            <div className={styles.videoFrame}>
+              <VideoPlayer
+                key={item.id}
+                videoId={item.id}
+                src={imageUrl}
+                label={item.name}
+                autoPlay
+                videoClassName={styles.videoMedia}
+              />
+            </div>
+          ) : (
+            <img
+              ref={imgRef}
+              src={imageUrl}
+              alt={item.name}
+              className={imageClasses}
+              style={{
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              }}
+              onPointerDown={handleImagePointerDown}
+              onPointerMove={handleImagePointerMove}
+              onPointerUp={finishImageDrag}
+              onPointerCancel={finishImageDrag}
+              onDoubleClick={handleImageDoubleClick}
+              draggable={false}
+            />
+          )
         ) : (
           <div className={styles.placeholder} aria-live="polite">
             <Loader2 size={28} strokeWidth={2} className={styles.spinner} />
@@ -428,28 +448,30 @@ export function LargeViewOverlay({
         )}
       </div>
 
-      <div className={styles.zoomGroup} role="group" aria-label="Zoom controls">
-        <button
-          type="button"
-          className={styles.zoomButton}
-          onClick={handleZoomIn}
-          disabled={zoom >= MAX_ZOOM}
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-        >
-          <Plus size={19} strokeWidth={2.25} />
-        </button>
-        <button
-          type="button"
-          className={styles.zoomButton}
-          onClick={handleZoomOut}
-          disabled={zoom <= MIN_ZOOM}
-          aria-label="Zoom out"
-          title="Zoom out (-)"
-        >
-          <Minus size={19} strokeWidth={2.25} />
-        </button>
-      </div>
+      {!isVideo && (
+        <div className={styles.zoomGroup} role="group" aria-label="Zoom controls">
+          <button
+            type="button"
+            className={styles.zoomButton}
+            onClick={handleZoomIn}
+            disabled={zoom >= MAX_ZOOM}
+            aria-label="Zoom in"
+            title="Zoom in (+)"
+          >
+            <Plus size={19} strokeWidth={2.25} />
+          </button>
+          <button
+            type="button"
+            className={styles.zoomButton}
+            onClick={handleZoomOut}
+            disabled={zoom <= MIN_ZOOM}
+            aria-label="Zoom out"
+            title="Zoom out (-)"
+          >
+            <Minus size={19} strokeWidth={2.25} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
