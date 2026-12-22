@@ -51,6 +51,66 @@
   color: var(--muted);
 }
 
+.didYouMean {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.didYouMeanButton {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.didYouMeanButton:hover {
+  opacity: 0.8;
+}
+
+.didYouMeanButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.hint {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  opacity: 0.9;
+}
+
+.hintLink {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.hintLink:hover {
+  opacity: 0.8;
+}
+
+.hintLink:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 .folderPath {
   margin: 12px 0 0;
   padding: 7px 12px;

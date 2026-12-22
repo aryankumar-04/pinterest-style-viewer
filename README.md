@@ -45,12 +45,12 @@ A quick look at Mosaic running locally across its gallery, expanded view, lightb
     <td align="center" width="50%">
       <img src="public/screenshots/01_main_page.png" alt="Mosaic main masonry gallery in dark theme" width="100%">
       <br>
-      <sub><b>Main Masonry Gallery (Dark Theme)</b> — Left navigation rail, search pill, and multi-column image cards</sub>
+      <sub><b>Main Masonry Gallery (Dark Theme)</b> — Left navigation rail, search pill with media filter, and multi-column cards</sub>
     </td>
     <td align="center" width="50%">
       <img src="public/screenshots/02_inner_view.png" alt="Mosaic expanded view with surrounding masonry images" width="100%">
       <br>
-      <sub><b>Expanded View</b> — Featured image card with toolbar and <i>View larger</i> alongside related folder images</sub>
+      <sub><b>Expanded View</b> — Featured image card with toolbar and <i>View larger</i> alongside related items</sub>
     </td>
   </tr>
   <tr>
@@ -60,21 +60,33 @@ A quick look at Mosaic running locally across its gallery, expanded view, lightb
       <sub><b>Large Image Overlay</b> — Full-screen blurred lightbox with Like, Copy file name, and zoom controls</sub>
     </td>
     <td align="center" width="50%">
-      <img src="public/screenshots/04_liked.png" alt="Mosaic liked images collection view" width="100%">
+      <img src="public/screenshots/04_search.png" alt="Mosaic search suggestions and filtered results" width="100%">
       <br>
-      <sub><b>Liked Collection</b> — Dedicated Liked view with filtered search over saved favorites</sub>
+      <sub><b>Search &amp; Suggestions</b> — Hybrid search bar with live suggestions and instant visual/text results</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="public/screenshots/05_folder.png" alt="Mosaic folders management view" width="100%">
+      <img src="public/screenshots/05_liked.png" alt="Mosaic liked collection view" width="100%">
+      <br>
+      <sub><b>Liked Collection</b> — Dedicated Liked view with filtered search over saved favorites</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="public/screenshots/06_folder.png" alt="Mosaic folders management view" width="100%">
       <br>
       <sub><b>Folders View</b> — Multi-folder library overview with cover previews, counts, and <i>+ Add folder</i></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
-      <img src="public/screenshots/06_settings.png" alt="Mosaic settings view for folders, appearance, and layout" width="100%">
+      <img src="public/screenshots/07_settings.png" alt="Mosaic appearance and sorting settings" width="100%">
       <br>
-      <sub><b>Settings</b> — Manage library folders, appearance theme, sort order, and masonry column density</sub>
+      <sub><b>Settings — Appearance &amp; Sorting</b> — Choose Light, Dark, or System theme, sort order, and column size</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="public/screenshots/08_settings.png" alt="Mosaic library folders and smart search settings" width="100%">
+      <br>
+      <sub><b>Settings — Library &amp; Search</b> — Manage folders, indexing status, rescan, and helper connection</sub>
     </td>
   </tr>
 </table>
@@ -126,7 +138,7 @@ A quick look at Mosaic running locally across its gallery, expanded view, lightb
 - **Reduced Motion**: Respects `prefers-reduced-motion: reduce`.
 
 ### 🔒 Privacy & Offline
-- **100% Offline Runtime**: Zero external API calls, zero telemetry, and locally bundled `@fontsource/inter` typography.
+- **100% Offline After First Setup**: After the one-time download of Python packages and the CLIP model (`clip-ViT-B-32`, ~580 MB), runtime makes zero external API calls and uses zero telemetry. Everything—media, thumbnails, search index, likes, and recent searches—stays on your computer.
 - **Loopback-Only Access**: Server accepts connections solely from `127.0.0.1` / `::1` with strict `Host`, `Origin`, and path-safety checks.
 
 ---
@@ -169,9 +181,10 @@ flowchart LR
 ## 📂 Project Structure
 
 ```text
-Pinerest-Viewer/
+pinterest-style-viewer/
 ├── public/
-│   └── screenshots/              # Preview screenshots (01–06)
+│   ├── assets/design/logo.svg    # App logo icon
+│   └── screenshots/              # Preview screenshots (01–08)
 ├── server/
 │   ├── dialog.mjs                # Native Windows COM FileOpenDialog launcher
 │   ├── index.mjs                 # Express 5 server, /api/* routes, static dist/ fallback
@@ -226,7 +239,8 @@ Pinerest-Viewer/
 ## 🏁 Getting Started
 
 ### Prerequisites
-- **Node.js** (LTS recommended) and **npm**
+- **Node.js** (LTS recommended; tested with `v26.15.1`) and **npm**
+- **Python 3** (optional, required for **Smart search**; tested with `3.14.11` and available as `py -3` or `python` on `PATH`)
 - **Windows** (recommended/required for `start.bat`, `stop.bat`, and the native COM folder picker in `server/dialog.mjs`)
 
 ### Installation
@@ -248,30 +262,44 @@ No `.env` file is required (and `dotenv` is not used). You can optionally config
 
 ### Running Locally
 
-#### Option 1: Build & Start via npm (recommended)
+#### Option 1: Windows One-Click Launcher (recommended — includes Smart Search)
+Double-click **`start.bat`** (or run it from Command Prompt / PowerShell). It installs Node dependencies if missing and runs `npm run dev`, which starts the Python search helper, Express API server, and Vite viewer together.
+
+#### Option 2: All-in-One via npm (includes Smart Search)
+```bash
+npm run dev
+```
+This starts the Python search helper (`http://127.0.0.1:8765`), the local Express API server (`http://127.0.0.1:4545`), and the Vite viewer UI (printed in the terminal, typically `http://127.0.0.1:5173`). Press `Ctrl+C` to stop all processes started by the launcher.
+
+#### Option 3: Production Build & Express Server (Basic Search)
 ```bash
 npm start
 ```
-This runs `npm run build` (`tsc -b && vite build`) and starts the Express server at **`http://127.0.0.1:4545`**.
+This runs `npm run build` (`tsc -b && vite build`) and starts only the Express server at **`http://127.0.0.1:4545`** (no search helper). Run `npm run helper` in a second terminal if you also want Smart search.
 
-#### Option 2: Windows One-Click Launcher
-Double-click **`start.bat`** (or run it from Command Prompt / PowerShell). It checks if the server is already running, installs dependencies if missing, rebuilds `dist/` if source files changed, launches `node server/index.mjs` in the background, and opens **`http://127.0.0.1:4545`** in your default browser.
-
-To stop the background server cleanly:
+To stop the background Express server cleanly:
 ```bat
 stop.bat
 ```
 
-#### Option 3: Development Mode (Hot Reload)
-Run the local backend and the Vite dev server in two separate terminals:
+Or run parts individually:
 
 ```bash
-# Terminal 1 — Start the local Express + Sharp API server (http://127.0.0.1:4545)
-npm run server
+# Vite dev server only (http://127.0.0.1:5173, proxies /api to :4545)
+npm run dev:viewer
 
-# Terminal 2 — Start Vite dev server (http://127.0.0.1:5173, proxies /api to :4545)
-npm run dev
+# Search helper only (http://127.0.0.1:8765)
+npm run helper
+
+# Local Express + Sharp API server only (http://127.0.0.1:4545)
+npm run server
 ```
+
+> **Project Layout**
+> - `src/` — React + Vite viewer UI
+> - `server/` — Local Express + Sharp API server (`127.0.0.1:4545`)
+> - `scripts/dev.mjs` — Dev launcher that starts/reuses the search helper, API server, and Vite, and cleans up only processes it started on `Ctrl+C`
+> - `search-helper/` — Bundled Python CLIP hybrid search helper (`run.py`, `app/`, `tests/`, `config.json`, `requirements.txt`, `start.bat`, local `index.db` and `models/`)
 
 > **Browser & OS Notes**:
 > - `server/security.mjs` binds strictly to loopback (`127.0.0.1`) and redirects `localhost` GET/HEAD requests to `127.0.0.1`.
@@ -286,6 +314,29 @@ npm run build
 # Preview the built static bundle on http://127.0.0.1:4173 (UI only; no /api proxy)
 npm run preview
 ```
+
+### Smart & Basic Search
+
+Mosaic supports two seamless search modes right from the minimal top search bar (search icon, input, clear `X` button when typing, and a compact **Filter** dropdown / mobile bottom sheet for **All / Photos / Videos**):
+
+- **Smart mode ("Smart search on" in Settings)**: When the bundled `search-helper` is running on `http://127.0.0.1:8765`, queries run through its CLIP visual + FTS5 text index (`GET /search?q=...&correct=1|0`), paginated 60 items at a time with infinite scroll and a **Load more** button. Typing in the search bar opens a live suggestions dropdown (`GET /suggest`) combining matching recent searches, library phrases, confirmed visual terms from `src/data/visual_terms.json`, and fuzzy matches.
+- **Basic mode ("Basic search" in Settings)**: If Python is unavailable, the helper fails to start, or it times out (>5s), the viewer still starts and silently falls back to Basic mode. It lazily reads sidecar `.json` metadata next to your media in chunks of 50 (read-only via `/api/meta/list` and `/api/meta/read`), matching titles and descriptions, and builds in-browser library suggestions and spelling correction from the cached metadata (visual terms are omitted in Basic mode). When Basic mode returns no results, the empty state shows a short hint with a link to **Settings**.
+- **Spelling correction & recent searches**: Both Smart and Basic modes share the same pure SymSpell rules (`src/utils/spelling.ts` and `search-helper/app/spellcheck.py`) and shared test cases (`src/data/spelling_test_cases.json`). Typos auto-correct with a `"Showing results for ... / Search instead for ..."` banner (with `correct=0` preserved in the URL and history), and empty results offer a clickable `"Did you mean ...?"` link. The last 10 submitted searches stay in browser `localStorage` and are never sent to the helper.
+- **First run & model download**: A fresh install starts with **no folders, favorites, or search index**. On the first `npm run dev` (or `start.bat`), `scripts/dev.mjs` checks if port `8765` is already answering; if not, it creates `search-helper\.venv` and runs `pip install -r requirements.txt` once (~1.25 GB on disk), creates an empty `search-helper\index.db` automatically, and downloads the `clip-ViT-B-32` model once into `search-helper\models\clip-ViT-B-32\` (**~580 MB**). After this one-time setup, Smart search loads strictly offline (`HF_HUB_OFFLINE=1`, `local_files_only=True`).
+- **Adding folders**: Open **Folders** (or **Settings → Library & Search**) and click **Add folder** to select any local media folder. Mosaic saves your folder list locally and recalls the same folders automatically every time you reopen the app.
+- **Where local data is stored**:
+  - **Viewer state & thumbnails**: `%APPDATA%\Mosaic\` (`state.json`, `state.json.bak`, `thumb-dims.json`, `thumbnails\`, `server.pid`) — override with `MOSAIC_DATA_DIR`.
+  - **Search index, model & logs**: `search-helper\index.db` (plus `-wal`/`-shm`), `search-helper\models\`, `search-helper\logs\`, and `search-helper\backup\`.
+  - **Browser storage**: `localStorage` stores theme (`mosaic-theme`), recent searches (`mosaic-recent-searches`), and custom helper URL (`mosaic-search-helper-url`).
+  - None of your media, likes, recent searches, or index data are uploaded or committed to Git.
+- **Scanning new files & settings**: Open **Settings → Library & Search** to view status (green/grey dot, helper version, indexed item count, model loaded), live indexing progress (done/total, files/s, ETA) with **Pause / Resume**, the **Scan new files** button (`POST /scan`), and the helper address field with **Test connection** and **Save**. Status polling only runs while Settings is open or a search is active, and pauses when the tab is hidden.
+- **Troubleshooting**:
+  - Check `search-helper\logs\helper.log` for Python install output, startup logs, scan summaries, and errors.
+  - If Python is not installed or the first-run download fails (e.g., offline), Mosaic still works with **Basic search** until you run `npm run dev` with Python and internet once.
+  - If port `8765` is busy with another app, either close it or change the helper address under **Settings → Library & Search** and `search-helper\config.json`.
+  - If Python package installation fails on Windows with `WinError 206` (filename or extension too long), clone the repo to a shorter path (e.g., `C:\mosaic`) or enable Windows Long Paths.
+  - If port `4545` is already in use, run `stop.bat` or set `MOSAIC_PORT` to another port.
+  - To run the helper alone, use `npm run helper` or `python run.py` inside `search-helper\`.
 
 ### Deployment
 

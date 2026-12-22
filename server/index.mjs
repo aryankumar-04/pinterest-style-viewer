@@ -1,16 +1,21 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { pickWindowsFolder } from './dialog.mjs';
+import { closeWindowsFolderPicker, pickWindowsFolder, warmWindowsFolderPicker } from './dialog.mjs';
 import {
   folderExists,
   getOrCreateThumbnail,
+  getSidecarJsonRelativePath,
+  listSidecarJsonFiles,
+  readSidecarJsonMeta,
   scanLibraryFolders,
 } from './library.mjs';
 import {
+  SUPPORTED_MEDIA_EXTENSIONS,
   createSecurityMiddleware,
   isLoopbackAddress,
   resolveSafeImagePath,
@@ -24,6 +29,151 @@ const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const HOST = process.env.MOSAIC_HOST || '0.0.0.0';
 const PORT = Number(process.env.MOSAIC_PORT || 4545);
 const ALLOW_LAN = HOST === '0.0.0.0' || HOST === '::' || process.env.MOSAIC_LAN === '1';
+const SEARCH_HELPER_URL = (process.env.MOSAIC_SEARCH_HELPER_URL || 'http://127.0.0.1:8765').replace(/\/+$/, '');
+const WATCH_DEBOUNCE_MS = 800;
+
+const folderWatchers = new Map();
+let helperSyncDebounceTimer = null;
+let helperPushRetryTimer = null;
+let helperPushRetriesLeft = 0;
+
+function isRelevantWatchFilename(rawName) {
+  if (!rawName || typeof rawName !== 'string') {
+    // Missing filename on rename/folder changes: sync safely
+    return true;
+  }
+  const ext = path.extname(rawName).toLowerCase();
+  if (!ext) {
+    // Likely a directory added/renamed/removed
+    return true;
+  }
+  return ext === '.json' || SUPPORTED_MEDIA_EXTENSIONS.has(ext);
+}
+
+async function postToHelper(endpoint, payload, timeoutMs = 2500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${SEARCH_HELPER_URL}${endpoint}`, {
+      method: 'POST',
+      headers: payload !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: payload !== undefined ? JSON.stringify(payload) : undefined,
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function scheduleHelperSync() {
+  if (shuttingDown) return;
+  if (helperSyncDebounceTimer) {
+    clearTimeout(helperSyncDebounceTimer);
+  }
+  helperSyncDebounceTimer = setTimeout(() => {
+    helperSyncDebounceTimer = null;
+    if (!shuttingDown) {
+      void postToHelper('/sync');
+    }
+  }, WATCH_DEBOUNCE_MS);
+  if (typeof helperSyncDebounceTimer.unref === 'function') {
+    helperSyncDebounceTimer.unref();
+  }
+}
+
+function pushFoldersToHelper(retryCount = 0) {
+  if (helperPushRetryTimer) {
+    clearTimeout(helperPushRetryTimer);
+    helperPushRetryTimer = null;
+  }
+  const snap = store.getStateSnapshot();
+  const folderPaths = snap.folders.map((f) => f.path);
+  helperPushRetriesLeft = retryCount;
+
+  const attempt = async () => {
+    if (shuttingDown) return;
+    const ok = await postToHelper('/folders', { folders: folderPaths });
+    if (ok || helperPushRetriesLeft <= 0 || shuttingDown) {
+      return;
+    }
+    helperPushRetriesLeft -= 1;
+    helperPushRetryTimer = setTimeout(() => {
+      helperPushRetryTimer = null;
+      void attempt();
+    }, 2500);
+    if (typeof helperPushRetryTimer.unref === 'function') {
+      helperPushRetryTimer.unref();
+    }
+  };
+  void attempt();
+}
+
+function closeAllFolderWatchers() {
+  if (helperSyncDebounceTimer) {
+    clearTimeout(helperSyncDebounceTimer);
+    helperSyncDebounceTimer = null;
+  }
+  if (helperPushRetryTimer) {
+    clearTimeout(helperPushRetryTimer);
+    helperPushRetryTimer = null;
+  }
+  for (const watcher of folderWatchers.values()) {
+    try {
+      watcher.close();
+    } catch {
+      // Ignore watcher close errors
+    }
+  }
+  folderWatchers.clear();
+}
+
+function reconcileFolderWatchers() {
+  if (shuttingDown) return;
+  const snap = store.getStateSnapshot();
+  const activeById = new Map(snap.folders.map((f) => [f.id, f.path]));
+
+  for (const [id, watcher] of folderWatchers.entries()) {
+    if (!activeById.has(id)) {
+      try {
+        watcher.close();
+      } catch {
+        // Ignore close errors
+      }
+      folderWatchers.delete(id);
+    }
+  }
+
+  for (const [id, folderPath] of activeById.entries()) {
+    if (folderWatchers.has(id)) continue;
+    try {
+      const watcher = fsSync.watch(
+        folderPath,
+        { recursive: true, persistent: false },
+        (_eventType, filename) => {
+          if (isRelevantWatchFilename(filename)) {
+            scheduleHelperSync();
+          }
+        },
+      );
+      watcher.on('error', () => {
+        try {
+          watcher.close();
+        } catch {
+          // Ignore close errors
+        }
+        if (folderWatchers.get(id) === watcher) {
+          folderWatchers.delete(id);
+        }
+      });
+      folderWatchers.set(id, watcher);
+    } catch {
+      // Missing/unreadable folder; helper fallback poll & next reconcile will handle it
+    }
+  }
+}
 
 function getLanIPv4Addresses() {
   const interfaces = os.networkInterfaces();
@@ -286,6 +436,10 @@ app.post('/api/folder/pick', async (req, res, next) => {
 
     const added = await store.addFolder(picked.path);
     const state = await buildPublicState();
+    if (!added.duplicate) {
+      reconcileFolderWatchers();
+      pushFoldersToHelper(10);
+    }
     const resolvedPath = added.folder?.path ?? picked.path;
     res.json({
       cancelled: false,
@@ -309,6 +463,10 @@ app.post('/api/folders/remove', async (req, res, next) => {
     }
     const result = await store.removeFolder(folderId);
     const state = await buildPublicState();
+    if (result.removed) {
+      reconcileFolderWatchers();
+      pushFoldersToHelper(10);
+    }
     res.json({ removed: result.removed, state });
   } catch (err) {
     next(err);
@@ -445,12 +603,66 @@ app.get('/api/image', async (req, res, next) => {
   }
 });
 
+// Read-only list of sidecar JSON files across library folders (lazy Basic search).
+app.get('/api/meta/list', async (req, res, next) => {
+  try {
+    const snap = store.getStateSnapshot();
+    const folderId =
+      typeof req.query.folderId === 'string' && req.query.folderId.trim()
+        ? req.query.folderId.trim()
+        : null;
+    const targets = folderId
+      ? snap.folders.filter((f) => f.id === folderId)
+      : snap.folders;
+    const files = await listSidecarJsonFiles(targets);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ files });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Read-only chunked reader for sidecar JSON files (max 100 per call).
+app.post('/api/meta/read', async (req, res, next) => {
+  try {
+    const rawIds = req.body?.ids;
+    if (!Array.isArray(rawIds)) {
+      res.status(400).json({ error: 'Expected ids array' });
+      return;
+    }
+    const ids = rawIds
+      .filter((id) => typeof id === 'string' && id.length > 0)
+      .slice(0, 100);
+
+    const items = await Promise.all(
+      ids.map(async (id) => {
+        const target = resolveCompositeImageTarget(id);
+        if (!target) {
+          return { id, lastModified: 0, meta: null };
+        }
+        const jsonRelPath = target.relativePath.toLowerCase().endsWith('.json')
+          ? target.relativePath
+          : getSidecarJsonRelativePath(target.relativePath);
+        const { meta, lastModified } = await readSidecarJsonMeta(target.rootPath, jsonRelPath);
+        return { id, lastModified, meta };
+      }),
+    );
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
 let shuttingDown = false;
 async function shutdown(exitCode = 0) {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
+  closeAllFolderWatchers();
+  await closeWindowsFolderPicker();
   await closeMigrationServer();
   await new Promise((resolve) => {
     server.close(() => resolve());
@@ -499,7 +711,10 @@ app.use((err, _req, res, _next) => {
 });
 
 const server = app.listen(PORT, HOST, () => {
+  warmWindowsFolderPicker();
   startMigrationServerIfNeeded();
+  reconcileFolderWatchers();
+  pushFoldersToHelper(20);
   console.log(`Mosaic server listening:`);
   console.log(`  Local:   http://127.0.0.1:${PORT}`);
   if (ALLOW_LAN) {

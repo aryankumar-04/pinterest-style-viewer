@@ -6,6 +6,7 @@ import {
   SUPPORTED_IMAGE_EXTENSIONS,
   SUPPORTED_VIDEO_EXTENSIONS,
   resolveSafeImagePath,
+  resolveSafeJsonPath,
 } from './security.mjs';
 
 sharp.concurrency(4);
@@ -377,4 +378,155 @@ export async function getOrCreateThumbnail(rootPath, relativeId, store) {
   } finally {
     inFlightThumbs.delete(hash);
   }
+}
+
+const MAX_META_FILE_BYTES = 512 * 1024;
+
+function cleanStringField(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+export function getSidecarJsonRelativePath(relativePath) {
+  if (typeof relativePath !== 'string' || !relativePath) {
+    return '';
+  }
+  const normalized = relativePath.replace(/\\/g, '/');
+  const lastSlash = normalized.lastIndexOf('/');
+  const lastDot = normalized.lastIndexOf('.');
+  const base = lastDot > lastSlash ? normalized.slice(0, lastDot) : normalized;
+  return `${base}.json`;
+}
+
+export function normalizeSidecarMeta(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  return {
+    title: cleanStringField(raw.title),
+    description: cleanStringField(raw.description),
+    alt_text: cleanStringField(raw.alt_text),
+    board: cleanStringField(raw.board),
+    search_text: cleanStringField(raw.search_text),
+  };
+}
+
+export async function readSidecarJsonMeta(rootPath, relativeJsonPath) {
+  if (!relativeJsonPath) {
+    return { meta: null, lastModified: 0 };
+  }
+  try {
+    const { resolvedPath } = await resolveSafeJsonPath(rootPath, relativeJsonPath);
+    const stat = await fs.stat(resolvedPath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_META_FILE_BYTES) {
+      return { meta: null, lastModified: 0 };
+    }
+    const text = await fs.readFile(resolvedPath, 'utf8');
+    if (!text.trim()) {
+      return { meta: null, lastModified: 0 };
+    }
+    const parsed = JSON.parse(text);
+    return {
+      meta: normalizeSidecarMeta(parsed),
+      lastModified: Math.round(stat.mtimeMs),
+    };
+  } catch {
+    // Missing, invalid, or unreadable JSON sidecars are ignored cleanly.
+    return { meta: null, lastModified: 0 };
+  }
+}
+
+export async function listSidecarJsonFiles(folderEntries) {
+  const files = [];
+
+  for (const entry of folderEntries) {
+    const resolvedRoot = path.resolve(entry.path);
+    let rootStat;
+    try {
+      rootStat = await fs.stat(resolvedRoot);
+      if (!rootStat.isDirectory()) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+
+    const dirQueue = [{ absDir: resolvedRoot, folderPath: '' }];
+    const visitedDirs = new Set();
+    try {
+      visitedDirs.add(await fs.realpath(resolvedRoot));
+    } catch {
+      visitedDirs.add(resolvedRoot);
+    }
+
+    while (dirQueue.length > 0) {
+      const current = dirQueue.shift();
+      let dirEntries;
+      try {
+        dirEntries = await fs.readdir(current.absDir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+
+      for (const dEntry of dirEntries) {
+        const absEntry = path.join(current.absDir, dEntry.name);
+        let isDir = dEntry.isDirectory();
+        let isFile = dEntry.isFile();
+
+        if (dEntry.isSymbolicLink()) {
+          try {
+            const targetStat = await fs.stat(absEntry);
+            isDir = targetStat.isDirectory();
+            isFile = targetStat.isFile();
+          } catch {
+            continue;
+          }
+        }
+
+        if (isDir) {
+          try {
+            const realDir = await fs.realpath(absEntry);
+            if (visitedDirs.has(realDir)) {
+              continue;
+            }
+            visitedDirs.add(realDir);
+          } catch {
+            continue;
+          }
+          const nextFolderPath = current.folderPath
+            ? `${current.folderPath}/${dEntry.name}`
+            : dEntry.name;
+          dirQueue.push({ absDir: absEntry, folderPath: nextFolderPath });
+          continue;
+        }
+
+        if (!isFile || path.extname(dEntry.name).toLowerCase() !== '.json') {
+          continue;
+        }
+
+        try {
+          const stat = await fs.stat(absEntry);
+          if (!stat.isFile()) {
+            continue;
+          }
+          const relativePath = current.folderPath
+            ? `${current.folderPath}/${dEntry.name}`
+            : dEntry.name;
+          const basePath = relativePath.slice(0, -5); // strip ".json"
+          files.push({
+            id: `${entry.id}:${relativePath}`,
+            folderId: entry.id,
+            relativePath,
+            basePath,
+            fileName: dEntry.name,
+            lastModified: Math.round(stat.mtimeMs),
+            size: stat.size,
+          });
+        } catch {
+          // Skip vanished/unreadable files
+        }
+      }
+    }
+  }
+
+  return files;
 }

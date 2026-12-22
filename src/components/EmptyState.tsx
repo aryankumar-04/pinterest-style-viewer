@@ -25,6 +25,11 @@ export interface EmptyStateProps {
   folderPath?: string;
   scanCount?: number;
   searchQuery?: string;
+  hint?: string;
+  hintActionLabel?: string;
+  onHintAction?: () => void;
+  didYouMean?: string | null;
+  onApplyDidYouMean?: (query: string) => void;
   mediaFilter?: MediaFilter;
   errorMessage?: string | null;
   onPickFolder?: () => void;
@@ -40,6 +45,11 @@ export function EmptyState({
   folderPath,
   scanCount,
   searchQuery,
+  hint,
+  hintActionLabel,
+  onHintAction,
+  didYouMean,
+  onApplyDidYouMean,
   mediaFilter,
   errorMessage,
   onPickFolder,
@@ -138,9 +148,9 @@ export function EmptyState({
         };
       case 'no-results':
         return {
-          title: 'No matching items',
+          title: 'No result found',
           description: searchQuery
-            ? `No items matched "${searchQuery}". Try another keyword or clear your filter.`
+            ? `No items matched "${searchQuery}". Try another keyword or clear your search.`
             : 'No items matched your current filter.',
           primaryLabel: onClearSearch ? 'Clear search' : undefined,
           onPrimary: onClearSearch,
@@ -173,6 +183,36 @@ export function EmptyState({
       <div className={styles.iconCircle}>{renderIcon()}</div>
       <h2 className={styles.title}>{content.title}</h2>
       <p className={styles.description}>{content.description}</p>
+      {variant === 'no-results' && didYouMean && onApplyDidYouMean ? (
+        <p className={styles.didYouMean}>
+          Did you mean{' '}
+          <button
+            type="button"
+            className={styles.didYouMeanButton}
+            onClick={() => onApplyDidYouMean(didYouMean)}
+          >
+            {didYouMean}
+          </button>
+          ?
+        </p>
+      ) : null}
+      {hint ? (
+        <p className={styles.hint}>
+          {hint}
+          {hintActionLabel && onHintAction ? (
+            <>
+              {' '}
+              <button
+                type="button"
+                className={styles.hintLink}
+                onClick={onHintAction}
+              >
+                {hintActionLabel}
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {variant === 'folder-missing' && folderPath ? (
         <p className={styles.folderPath} title={folderPath}>
           {folderPath}

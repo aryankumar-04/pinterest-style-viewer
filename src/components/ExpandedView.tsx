@@ -10,12 +10,8 @@ import {
   VideoOff,
 } from 'lucide-react';
 import type { ColumnSize, ImageItem } from '../types/mosaic';
-import {
-  computeGridColumns,
-  DESKTOP_BREAKPOINT,
-  MOBILE_BREAKPOINT,
-  type FeaturedCardBox,
-} from '../utils/masonry';
+import type { SearchMode } from '../types/search';
+import { DESKTOP_BREAKPOINT, MOBILE_BREAKPOINT, type FeaturedCardBox } from '../utils/masonry';
 import { isVideoItem, pauseActiveVideo } from '../utils/media';
 import { LargeViewOverlay } from './LargeViewOverlay';
 import { MasonryGrid } from './MasonryGrid';
@@ -25,7 +21,14 @@ import styles from './ExpandedView.module.css';
 export interface ExpandedViewProps {
   pageId: string;
   item: ImageItem;
-  surroundingItems: ImageItem[];
+  relatedItems: ImageItem[];
+  relatedTotal: number;
+  relatedMode: SearchMode;
+  relatedLoading: boolean;
+  relatedLoadingMore: boolean;
+  canLoadMoreRelated: boolean;
+  onLoadMoreRelated: () => void;
+  onOpenSettings: () => void;
   isLiked: boolean;
   likedIds: Set<string>;
   columnSize: ColumnSize;
@@ -49,20 +52,20 @@ export interface ExpandedViewProps {
 type LoadStatus = 'loading' | 'loaded' | 'error';
 type ViewportMode = 'mobile' | 'tablet' | 'desktop';
 
-function resolveViewportMode(columnSize: ColumnSize): ViewportMode {
+const SKELETON_ASPECTS = [0.72, 1.0, 0.68, 0.85, 1.15, 0.75, 0.9, 0.66, 0.8, 1.05, 0.74, 0.88];
+
+function getViewportInfo(): { mode: ViewportMode; width: number } {
   if (typeof window === 'undefined') {
-    return 'desktop';
+    return { mode: 'desktop', width: 1440 };
   }
   const width = window.innerWidth;
   if (width <= MOBILE_BREAKPOINT) {
-    return 'mobile';
+    return { mode: 'mobile', width };
   }
   if (width < DESKTOP_BREAKPOINT) {
-    return 'tablet';
+    return { mode: 'tablet', width };
   }
-  const approxContainerWidth = Math.max(0, width - 72 - 48);
-  const { cols } = computeGridColumns(approxContainerWidth, columnSize, width);
-  return cols >= 3 ? 'desktop' : 'tablet';
+  return { mode: 'desktop', width };
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -81,7 +84,13 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function ExpandedView({
   pageId,
   item,
-  surroundingItems,
+  relatedItems,
+  relatedMode,
+  relatedLoading,
+  relatedLoadingMore,
+  canLoadMoreRelated,
+  onLoadMoreRelated,
+  onOpenSettings,
   isLiked,
   likedIds,
   columnSize,
@@ -108,8 +117,8 @@ export function ExpandedView({
   );
   const [overlayItemId, setOverlayItemId] = useState<string>(item.id);
   const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
-  const [viewportMode, setViewportMode] = useState<ViewportMode>(() =>
-    resolveViewportMode(columnSize),
+  const [viewport, setViewport] = useState<{ mode: ViewportMode; width: number }>(() =>
+    getViewportInfo(),
   );
   const [actionMenuOpen, setActionMenuOpen] = useState<boolean>(false);
 
@@ -117,20 +126,74 @@ export function ExpandedView({
   const largeViewTriggerRef = useRef<HTMLElement | null>(null);
   const actionMoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const actionMenuRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const pendingModeScrollRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const updateMode = () => {
-      setViewportMode((prev) => {
-        const next = resolveViewportMode(columnSize);
-        return prev === next ? prev : next;
+    const updateViewport = () => {
+      const next = getViewportInfo();
+      setViewport((prev) => {
+        if (prev.mode === next.mode && prev.width === next.width) {
+          return prev;
+        }
+        if (prev.mode !== next.mode && window.scrollY > 0) {
+          pendingModeScrollRef.current = window.scrollY;
+        }
+        return next;
       });
     };
-    updateMode();
-    window.addEventListener('resize', updateMode, { passive: true });
+    updateViewport();
+    window.addEventListener('resize', updateViewport, { passive: true });
     return () => {
-      window.removeEventListener('resize', updateMode);
+      window.removeEventListener('resize', updateViewport);
     };
-  }, [columnSize]);
+  }, []);
+
+  // Crossing between desktop and tablet/mobile swaps the masonry tree; restore scrollY once it lays out.
+  useEffect(() => {
+    const targetY = pendingModeScrollRef.current;
+    if (targetY === null) {
+      return;
+    }
+    const raf1 = window.requestAnimationFrame(() => {
+      const raf2 = window.requestAnimationFrame(() => {
+        if (pendingModeScrollRef.current === targetY) {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+          pendingModeScrollRef.current = null;
+        }
+      });
+      restoreInnerRaf = raf2;
+    });
+    let restoreInnerRaf: number | null = null;
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (restoreInnerRaf !== null) {
+        window.cancelAnimationFrame(restoreInnerRaf);
+      }
+    };
+  }, [viewport.mode]);
+
+  useEffect(() => {
+    if (!canLoadMoreRelated) {
+      return;
+    }
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMoreRelated();
+        }
+      },
+      { rootMargin: '500px' },
+    );
+    observer.observe(sentinel);
+    return () => {
+      observer.disconnect();
+    };
+  }, [canLoadMoreRelated, onLoadMoreRelated]);
 
   useEffect(() => {
     pauseActiveVideo();
@@ -204,8 +267,8 @@ export function ExpandedView({
   }, [item, item.id, item.lastModified, item.size, loadFullImageUrl]);
 
   const gridItems = useMemo(
-    () => surroundingItems.filter((entry) => entry.id !== item.id),
-    [surroundingItems, item.id],
+    () => relatedItems.filter((entry) => entry.id !== item.id),
+    [relatedItems, item.id],
   );
 
   const pageOrder = useMemo(() => [item, ...gridItems], [item, gridItems]);
@@ -268,7 +331,7 @@ export function ExpandedView({
       if (isEditableElement(event.target)) {
         return;
       }
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' || event.key === 'Backspace') {
         event.preventDefault();
         onBack();
       }
@@ -366,164 +429,216 @@ export function ExpandedView({
     return 0.85;
   }, [aspectRatios, item.aspectRatio, item.height, item.id, item.width, loadedRatio]);
 
-  const renderFeaturedCard = useCallback(
-    (box: FeaturedCardBox) => {
+  const viewportMode = viewport.mode;
+
+  const renderSkeletonGrid = (cols: number, count: number, flush = false) => (
+    <div
+      className={`${styles.skeletonGrid} ${flush ? styles.skeletonGridFlush : ''}`}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      aria-busy="true"
+      aria-label="Loading related items"
+    >
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className={styles.skeletonCard}
+          style={{ aspectRatio: String(SKELETON_ASPECTS[idx % SKELETON_ASPECTS.length]) }}
+        />
+      ))}
+    </div>
+  );
+
+  const renderRelatedEmpty = () => {
+    if (relatedMode === 'basic') {
       return (
-        <div className={styles.card}>
-          <div className={styles.toolbar}>
+        <div className={styles.relatedEmpty}>
+          <p className={styles.relatedEmptyText}>
+            Related images need Smart search. Start it in{' '}
             <button
               type="button"
-              className={styles.iconButton}
-              onClick={onBack}
-              aria-label="Back"
-              title="Back (Esc)"
+              className={styles.relatedEmptyLink}
+              onClick={onOpenSettings}
             >
-              <ArrowLeft size={20} strokeWidth={2} />
+              Settings
             </button>
+            .
+          </p>
+        </div>
+      );
+    }
+    return (
+      <div className={styles.relatedEmpty}>
+        <p className={styles.relatedEmptyText}>No related images found</p>
+      </div>
+    );
+  };
 
+  const renderRelatedNotice = () => {
+    if (relatedMode === 'basic' && !relatedLoading && gridItems.length > 0) {
+      return (
+        <div className={styles.relatedNoticeRow}>
+          <span className={styles.relatedNoticePill}>
+            Text-only matches ·{' '}
             <button
               type="button"
-              className={styles.iconButton}
-              onClick={() => onToggleLike(item)}
-              aria-label={isLiked ? 'Unlike image' : 'Like image'}
-              aria-pressed={isLiked}
-              title={isLiked ? 'Unlike' : 'Like'}
+              className={styles.relatedNoticeLink}
+              onClick={onOpenSettings}
             >
-              <Heart
-                size={20}
-                strokeWidth={2}
-                fill={isLiked ? 'currentColor' : 'none'}
-              />
+              Start Smart search in Settings
             </button>
+          </span>
+        </div>
+      );
+    }
+    return null;
+  };
 
-            <button
-              type="button"
-              className={styles.iconButton}
-              onClick={() => onCopyName(item.name)}
-              aria-label="Copy file name"
-              title="Copy file name"
-            >
-              <Copy size={20} strokeWidth={2} />
-            </button>
-          </div>
+  const renderLoadMore = () => {
+    if (!canLoadMoreRelated) {
+      return null;
+    }
+    return (
+      <div className={styles.loadMoreWrap}>
+        <div ref={loadMoreSentinelRef} className={styles.loadMoreSentinel} aria-hidden="true" />
+        <button
+          type="button"
+          className={styles.loadMoreButton}
+          onClick={onLoadMoreRelated}
+          disabled={relatedLoadingMore}
+        >
+          {relatedLoadingMore ? 'Loading more...' : 'Load more'}
+        </button>
+      </div>
+    );
+  };
 
-          <div className={styles.stage}>
-            <div
-              className={styles.stageSurface}
-              style={{
-                width: box.imageWidth,
-                height: box.imageHeight,
-              }}
-            >
-              {status === 'loading' && (
-                <div className={styles.placeholder} aria-live="polite">
-                  <Loader2 size={26} strokeWidth={2} className={styles.spinner} />
-                </div>
-              )}
+  const renderDesktopCard = (box: FeaturedCardBox) => (
+    <div className={styles.card} style={{ height: box.height }}>
+      <div className={styles.toolbar}>
+        <button
+          type="button"
+          className={styles.iconButton}
+          onClick={onBack}
+          aria-label="Back"
+          title="Back (Esc)"
+        >
+          <ArrowLeft size={20} strokeWidth={2} />
+        </button>
 
-              {status === 'error' && (
-                <div className={styles.placeholder}>
-                  {isVideo ? (
-                    <>
-                      <VideoOff size={28} strokeWidth={1.75} />
-                      <span className={styles.placeholderText}>
-                        Can&apos;t play this video file.
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <ImageOff size={28} strokeWidth={1.75} />
-                      <span className={styles.placeholderText}>
-                        Could not display this image file.
-                      </span>
-                    </>
-                  )}
-                </div>
-              )}
+        <button
+          type="button"
+          className={styles.iconButton}
+          onClick={() => onToggleLike(item)}
+          aria-label={isLiked ? 'Unlike image' : 'Like image'}
+          aria-pressed={isLiked}
+          title={isLiked ? 'Unlike' : 'Like'}
+        >
+          <Heart
+            size={20}
+            strokeWidth={2}
+            fill={isLiked ? 'currentColor' : 'none'}
+          />
+        </button>
 
-              {status === 'loaded' && fullUrl && (
+        <button
+          type="button"
+          className={styles.iconButton}
+          onClick={() => onCopyName(item.name)}
+          aria-label="Copy file name"
+          title="Copy file name"
+        >
+          <Copy size={20} strokeWidth={2} />
+        </button>
+      </div>
+
+      <div className={styles.stage}>
+        <div key={item.id} className={`${styles.stageSurface} ${styles.mediaFade}`}>
+          {status === 'loading' && (
+            <div className={styles.placeholder} aria-live="polite">
+              <Loader2 size={26} strokeWidth={2} className={styles.spinner} />
+            </div>
+          )}
+
+          {status === 'error' && (
+            <div className={styles.placeholder}>
+              {isVideo ? (
                 <>
-                  {isVideo ? (
-                    <VideoPlayer
-                      key={item.id}
-                      videoId={item.id}
-                      src={fullUrl}
-                      label={item.name}
-                      autoPlay
-                      enableGlobalHotkeys={!isLargeViewOpen}
-                      onLoadedMetadata={handleVideoMetadata}
-                      onError={handleImageError}
-                    />
-                  ) : (
-                    <img
-                      ref={imgRef}
-                      src={fullUrl}
-                      alt={item.name}
-                      className={styles.imageFit}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`View ${item.name} larger`}
-                      onClick={handleOpenLargeView}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          handleOpenLargeView(event);
-                        }
-                      }}
-                      onLoad={handleImageLoad}
-                      onError={handleImageError}
-                      draggable={false}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className={`${styles.viewLargerButton} ${isVideo ? styles.viewLargerAboveControls : ''}`}
-                    onClick={handleOpenLargeView}
-                    aria-label={`View ${item.name} larger`}
-                  >
-                    <span>View larger</span>
-                    <Maximize2 size={15} strokeWidth={2} aria-hidden="true" />
-                  </button>
+                  <VideoOff size={28} strokeWidth={1.75} />
+                  <span className={styles.placeholderText}>
+                    Can&apos;t play this video file.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ImageOff size={28} strokeWidth={1.75} />
+                  <span className={styles.placeholderText}>
+                    Could not display this image file.
+                  </span>
                 </>
               )}
             </div>
-          </div>
-        </div>
-      );
-    },
-    [
-      fullUrl,
-      handleImageError,
-      handleImageLoad,
-      handleOpenLargeView,
-      handleVideoMetadata,
-      isLargeViewOpen,
-      isLiked,
-      isVideo,
-      item,
-      onBack,
-      onCopyName,
-      onToggleLike,
-      status,
-    ],
-  );
+          )}
 
-  const featuredCard = useMemo(
-    () => ({
-      aspectRatio: resolvedAspectRatio,
-      render: renderFeaturedCard,
-    }),
-    [resolvedAspectRatio, renderFeaturedCard],
+          {status === 'loaded' && fullUrl && (
+            <>
+              {isVideo ? (
+                <VideoPlayer
+                  key={item.id}
+                  videoId={item.id}
+                  src={fullUrl}
+                  label={item.name}
+                  autoPlay
+                  enableGlobalHotkeys={!isLargeViewOpen}
+                  onLoadedMetadata={handleVideoMetadata}
+                  onError={handleImageError}
+                />
+              ) : (
+                <img
+                  ref={imgRef}
+                  src={fullUrl}
+                  alt={item.name}
+                  className={styles.imageFit}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`View ${item.name} larger`}
+                  onClick={handleOpenLargeView}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      handleOpenLargeView(event);
+                    }
+                  }}
+                  onLoad={handleImageLoad}
+                  onError={handleImageError}
+                  draggable={false}
+                />
+              )}
+              <button
+                type="button"
+                className={`${styles.viewLargerButton} ${isVideo ? styles.viewLargerAboveControls : ''}`}
+                onClick={handleOpenLargeView}
+                aria-label={`View ${item.name} larger`}
+              >
+                <span>View larger</span>
+                <Maximize2 size={15} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 
   if (viewportMode === 'mobile' || viewportMode === 'tablet') {
     const isTablet = viewportMode === 'tablet';
+    const relatedCols = isTablet ? 3 : 2;
     return (
       <>
         <div className={isTablet ? styles.tabletHero : styles.mobileHero}>
           <div className={styles.mobileStage}>
             <div
-              className={isTablet ? styles.tabletImageBox : styles.mobileImageBox}
+              key={item.id}
+              className={`${isTablet ? styles.tabletImageBox : styles.mobileImageBox} ${styles.mediaFade}`}
             >
               <button
                 type="button"
@@ -682,26 +797,35 @@ export function ExpandedView({
             </div>
           </div>
 
-          {gridItems.length > 0 && (
-            <h2 className={styles.moreHeading}>More like this</h2>
-          )}
+          <h2 className={styles.moreHeading}>More like this</h2>
+          {renderRelatedNotice()}
         </div>
 
-        <MasonryGrid
-          items={gridItems}
-          columnSize={columnSize}
-          likedIds={likedIds}
-          aspectRatios={aspectRatios}
-          acquireThumbnail={acquireThumbnail}
-          releaseThumbnail={releaseThumbnail}
-          cancelPending={cancelPending}
-          onDimensionsKnown={onDimensionsKnown}
-          onLoadedCountChange={onLoadedCountChange}
-          onOpen={onOpenRelated}
-          onOpenFullSize={onOpenRelatedFullSize}
-          onToggleLike={onToggleLike}
-          onCopyName={onCopyName}
-        />
+        {relatedLoading && gridItems.length === 0 ? (
+          renderSkeletonGrid(relatedCols, isTablet ? 9 : 6, false)
+        ) : gridItems.length === 0 ? (
+          renderRelatedEmpty()
+        ) : (
+          <>
+            <MasonryGrid
+              items={gridItems}
+              columnSize={columnSize}
+              columnsOverride={relatedCols}
+              likedIds={likedIds}
+              aspectRatios={aspectRatios}
+              acquireThumbnail={acquireThumbnail}
+              releaseThumbnail={releaseThumbnail}
+              cancelPending={cancelPending}
+              onDimensionsKnown={onDimensionsKnown}
+              onLoadedCountChange={onLoadedCountChange}
+              onOpen={onOpenRelated}
+              onOpenFullSize={onOpenRelatedFullSize}
+              onToggleLike={onToggleLike}
+              onCopyName={onCopyName}
+            />
+            {renderLoadMore()}
+          </>
+        )}
 
         {isLargeViewOpen && (
           <LargeViewOverlay
@@ -721,8 +845,41 @@ export function ExpandedView({
     );
   }
 
+  const desktopNotice = renderRelatedNotice();
+
+  const renderDesktopSideContent = (box: FeaturedCardBox) => {
+    if (relatedLoading && gridItems.length === 0) {
+      return (
+        <div
+          className={styles.sideSkeletonClip}
+          style={{ maxHeight: box.height }}
+        >
+          {renderSkeletonGrid(box.rightCols, box.rightCols * 3, true)}
+        </div>
+      );
+    }
+    if (gridItems.length === 0) {
+      return renderRelatedEmpty();
+    }
+    return null;
+  };
+
+  const featuredCard = {
+    id: item.id,
+    aspectRatio: resolvedAspectRatio,
+    render: renderDesktopCard,
+    renderSideContent:
+      (relatedLoading && gridItems.length === 0) || gridItems.length === 0
+        ? renderDesktopSideContent
+        : undefined,
+  };
+
   return (
     <>
+      {desktopNotice && (
+        <div className={styles.desktopNoticeWrap}>{desktopNotice}</div>
+      )}
+
       <MasonryGrid
         items={gridItems}
         columnSize={columnSize}
@@ -739,6 +896,9 @@ export function ExpandedView({
         onCopyName={onCopyName}
         featuredCard={featuredCard}
       />
+
+      {renderLoadMore()}
+
       {isLargeViewOpen && (
         <LargeViewOverlay
           item={overlayItem}

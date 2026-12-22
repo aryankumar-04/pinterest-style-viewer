@@ -3,6 +3,11 @@
   padding: 4px 24px 48px 24px;
 }
 
+.wrapperFlush {
+  width: 100%;
+  padding: 0;
+}
+
 .canvas {
   position: relative;
   width: 100%;

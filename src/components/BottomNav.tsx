@@ -1,63 +1,54 @@
-import { Folder, Heart, Home, User } from 'lucide-react';
+import { Folder, Heart, Home, Settings } from 'lucide-react';
 import type { NavTab } from '../types/mosaic';
 import styles from './BottomNav.module.css';
 
 export interface BottomNavProps {
   activeTab: NavTab;
-  isAccountOpen: boolean;
   likedCount: number;
   hasFolder: boolean;
   onSelectTab: (tab: NavTab) => void;
-  onOpenAccount: () => void;
 }
 
 export function BottomNav({
   activeTab,
-  isAccountOpen,
   likedCount,
   hasFolder,
   onSelectTab,
-  onOpenAccount,
 }: BottomNavProps) {
   const items: {
-    key: 'home' | 'liked' | 'folders' | 'account';
+    key: NavTab;
     label: string;
     ariaLabel: string;
     icon: typeof Home;
     active: boolean;
-    onClick: () => void;
   }[] = [
     {
       key: 'home',
       label: 'Home',
       ariaLabel: 'Home',
       icon: Home,
-      active: !isAccountOpen && activeTab === 'home',
-      onClick: () => onSelectTab('home'),
+      active: activeTab === 'home',
     },
     {
       key: 'liked',
       label: 'Likes',
       ariaLabel: likedCount > 0 ? `Likes (${likedCount})` : 'Likes',
       icon: Heart,
-      active: !isAccountOpen && activeTab === 'liked',
-      onClick: () => onSelectTab('liked'),
+      active: activeTab === 'liked',
     },
     {
       key: 'folders',
       label: 'Folders',
       ariaLabel: hasFolder ? 'Folders' : 'Folders (no folder selected)',
       icon: Folder,
-      active: !isAccountOpen && activeTab === 'folders',
-      onClick: () => onSelectTab('folders'),
+      active: activeTab === 'folders',
     },
     {
-      key: 'account',
-      label: 'Account',
-      ariaLabel: 'Account and settings',
-      icon: User,
-      active: isAccountOpen || activeTab === 'settings',
-      onClick: onOpenAccount,
+      key: 'settings',
+      label: 'Settings',
+      ariaLabel: 'Settings',
+      icon: Settings,
+      active: activeTab === 'settings',
     },
   ];
 
@@ -71,7 +62,7 @@ export function BottomNav({
               key={item.key}
               type="button"
               className={`${styles.button} ${item.active ? styles.active : ''}`}
-              onClick={item.onClick}
+              onClick={() => onSelectTab(item.key)}
               aria-label={item.ariaLabel}
               aria-current={item.active ? 'page' : undefined}
             >

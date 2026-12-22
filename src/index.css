@@ -41,6 +41,8 @@
   --overlay-active-bg: #111111;
   --overlay-active-text: #ffffff;
   --overlay-focus: #ffffff;
+  --index-progress: #16a34a;
+  --index-progress-track: rgba(22, 163, 74, 0.16);
   --radius-card: 16px;
   --radius-pill: 9999px;
   --rail-width: 72px;
@@ -73,6 +75,8 @@
   --chip-clear-hover: rgba(255, 255, 255, 0.32);
   --focus-ring: #111111;
   --focus-ring-inverse: #ffffff;
+  --index-progress: #16a34a;
+  --index-progress-track: rgba(22, 163, 74, 0.16);
 }
 
 :root[data-theme='dark'] {
@@ -102,6 +106,8 @@
   --chip-clear-hover: rgba(17, 17, 17, 0.24);
   --focus-ring: #f1f1f1;
   --focus-ring-inverse: #111111;
+  --index-progress: #22c55e;
+  --index-progress-track: rgba(34, 197, 94, 0.18);
 }
 
 *,

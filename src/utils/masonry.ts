@@ -16,6 +16,8 @@ export const GAP = 16;
 export const MOBILE_GAP = 6;
 export const MOBILE_BREAKPOINT = 640;
 export const DESKTOP_BREAKPOINT = 1024;
+/** Width at which the pin detail page shows 2 related columns beside the hero card (1 below this, down to DESKTOP_BREAKPOINT). */
+export const WIDE_DESKTOP_BREAKPOINT = 1280;
 
 const DEFAULT_ASPECT_RATIO = 0.85;
 const MIN_ASPECT_RATIO = 0.4;
@@ -34,6 +36,7 @@ export interface FeaturedCardSpec {
   aspectRatio: number;
   windowHeight: number;
   windowWidth?: number;
+  measuredHeight?: number;
   toolbarHeight?: number;
   paddingX?: number;
   paddingBottom?: number;
@@ -45,6 +48,7 @@ export interface FeaturedCardBox {
   width: number;
   height: number;
   colSpan: number;
+  rightCols: number;
   imageWidth: number;
   imageHeight: number;
 }
@@ -54,12 +58,15 @@ export interface MasonryLayoutResult {
   totalHeight: number;
   colWidth: number;
   columnCount: number;
+  gap: number;
   featuredBox: FeaturedCardBox | null;
 }
 
 export const EXPANDED_CARD_TOOLBAR_HEIGHT = 64;
 export const EXPANDED_CARD_PADDING_X = 34;
 export const EXPANDED_CARD_PADDING_BOTTOM = 18;
+const FEATURED_CARD_MIN_HEIGHT = 360;
+const FEATURED_CARD_MAX_HEIGHT_RATIO = 0.85;
 
 /**
  * Clamp aspect ratio to prevent extreme tall strips or wide panoramas
@@ -76,6 +83,7 @@ export function computeGridColumns(
   containerWidth: number,
   columnSize: ColumnSize,
   viewportWidth = containerWidth,
+  columnsOverride?: number,
 ): { cols: number; colWidth: number; gap: number } {
   if (containerWidth <= 0) {
     return { cols: 0, colWidth: 0, gap: GAP };
@@ -85,7 +93,9 @@ export function computeGridColumns(
   const gap = isMobile ? MOBILE_GAP : GAP;
 
   let cols: number;
-  if (isMobile) {
+  if (typeof columnsOverride === 'number' && columnsOverride >= 1) {
+    cols = Math.max(1, Math.floor(columnsOverride));
+  } else if (isMobile) {
     cols = columnSize === 'compact' ? 3 : columnSize === 'large' ? 1 : 2;
   } else if (viewportWidth < DESKTOP_BREAKPOINT) {
     const targetWidth = TABLET_COLUMN_WIDTH_MAP[columnSize];
@@ -108,28 +118,53 @@ function computeFeaturedBox(
   colWidth: number,
   gap: number,
   spec: FeaturedCardSpec,
-): FeaturedCardBox {
+): { box: FeaturedCardBox; seedHeight: number } {
   const toolbarHeight = spec.toolbarHeight ?? EXPANDED_CARD_TOOLBAR_HEIGHT;
   const paddingX = spec.paddingX ?? EXPANDED_CARD_PADDING_X;
   const paddingBottom = spec.paddingBottom ?? EXPANDED_CARD_PADDING_BOTTOM;
+  const viewportWidth = spec.windowWidth ?? 0;
 
-  // Desktop: hero spans (cols - 2) to leave exactly 2 related columns on the right,
-  // or falls back to 2 columns + 1 related column when cols === 3.
-  const colSpan = cols >= 4 ? Math.max(2, cols - 2) : Math.max(1, cols - 1);
+  // Wide desktop (>= 1280px): 2 related columns when there are at least 4 columns total.
+  // Small desktop (1024px–1279px): exactly 1 related column on the right.
+  const desiredRightCols =
+    viewportWidth >= WIDE_DESKTOP_BREAKPOINT && cols >= 4 ? 2 : 1;
+  const rightCols = Math.min(desiredRightCols, Math.max(0, cols - 1));
+  const colSpan = Math.max(1, cols - rightCols);
   const cardWidth = Math.round(colSpan * colWidth + (colSpan - 1) * gap);
-  const cardHeight = Math.max(360, Math.min(760, Math.round(spec.windowHeight * 0.82)));
 
   const imageWidth = Math.max(120, cardWidth - paddingX);
+  const maxCardHeight = Math.max(
+    FEATURED_CARD_MIN_HEIGHT,
+    Math.round(spec.windowHeight * FEATURED_CARD_MAX_HEIGHT_RATIO),
+  );
+  // Size height from aspect ratio so wide images avoid empty bars and tall images cap at 85vh.
+  const naturalImageHeight = imageWidth / clampRatio(spec.aspectRatio);
+  const targetCardHeight = Math.round(naturalImageHeight + toolbarHeight + paddingBottom);
+  const cardHeight = Math.max(
+    FEATURED_CARD_MIN_HEIGHT,
+    Math.min(maxCardHeight, targetCardHeight),
+  );
   const imageHeight = Math.max(200, cardHeight - toolbarHeight - paddingBottom);
 
+  const seedHeight =
+    spec.measuredHeight !== undefined &&
+    Number.isFinite(spec.measuredHeight) &&
+    spec.measuredHeight > 0
+      ? Math.round(spec.measuredHeight)
+      : cardHeight;
+
   return {
-    x: 0,
-    y: 0,
-    width: cardWidth,
-    height: cardHeight,
-    colSpan,
-    imageWidth,
-    imageHeight,
+    box: {
+      x: 0,
+      y: 0,
+      width: cardWidth,
+      height: cardHeight,
+      colSpan,
+      rightCols,
+      imageWidth,
+      imageHeight,
+    },
+    seedHeight,
   };
 }
 
@@ -146,6 +181,7 @@ export function computeMasonryLayout(
   aspectRatios: Map<string, number>,
   featuredCard?: FeaturedCardSpec,
   viewportWidth = containerWidth,
+  columnsOverride?: number,
 ): MasonryLayoutResult {
   if (containerWidth <= 0) {
     return {
@@ -153,6 +189,7 @@ export function computeMasonryLayout(
       totalHeight: 0,
       colWidth: 0,
       columnCount: 0,
+      gap: GAP,
       featuredBox: null,
     };
   }
@@ -161,19 +198,23 @@ export function computeMasonryLayout(
     containerWidth,
     columnSize,
     viewportWidth,
+    columnsOverride,
   );
 
   const columns: PositionedItem[][] = Array.from({ length: cols }, () => []);
   const colHeights = new Array<number>(cols).fill(0);
 
   let featuredBox: FeaturedCardBox | null = null;
-  if (featuredCard && cols >= 3) {
-    featuredBox = computeFeaturedBox(cols, colWidth, gap, {
+  let featuredSeedHeight = 0;
+  if (featuredCard && cols >= 2) {
+    const computed = computeFeaturedBox(cols, colWidth, gap, {
       ...featuredCard,
       windowWidth: featuredCard.windowWidth ?? viewportWidth,
     });
+    featuredBox = computed.box;
+    featuredSeedHeight = computed.seedHeight;
     for (let c = 0; c < featuredBox.colSpan; c++) {
-      colHeights[c] = featuredBox.height + gap;
+      colHeights[c] = featuredSeedHeight + gap;
     }
   }
 
@@ -208,7 +249,7 @@ export function computeMasonryLayout(
     colHeights[shortestCol] = y + height + gap;
   }
 
-  let totalHeight = featuredBox ? featuredBox.height : 0;
+  let totalHeight = featuredBox ? featuredSeedHeight : 0;
   for (let c = 0; c < cols; c++) {
     if (colHeights[c] > 0) {
       totalHeight = Math.max(totalHeight, colHeights[c] - gap);
@@ -220,6 +261,7 @@ export function computeMasonryLayout(
     totalHeight,
     colWidth,
     columnCount: cols,
+    gap,
     featuredBox,
   };
 }

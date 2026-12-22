@@ -28,9 +28,13 @@ export interface MasonryGridProps {
   onCopyName: (name: string) => void;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   useWindowScroll?: boolean;
+  columnsOverride?: number;
+  flush?: boolean;
   featuredCard?: {
+    id: string;
     aspectRatio: number;
     render: (box: FeaturedCardBox) => React.ReactNode;
+    renderSideContent?: (box: FeaturedCardBox) => React.ReactNode;
   };
 }
 
@@ -56,12 +60,19 @@ export function MasonryGrid({
   onCopyName,
   scrollContainerRef,
   useWindowScroll = true,
+  columnsOverride,
+  flush = false,
   featuredCard,
 }: MasonryGridProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const featuredWrapperRef = useRef<HTMLDivElement>(null);
   const rafIdRef = useRef<number | null>(null);
 
   const [containerWidth, setContainerWidth] = useState(0);
+  const [measuredFeatured, setMeasuredFeatured] = useState<{
+    key: string;
+    height: number;
+  } | null>(null);
   const [viewport, setViewport] = useState<ScrollViewport>(() => ({
     scrollTop: 0,
     viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 900,
@@ -176,6 +187,14 @@ export function MasonryGrid({
     measureViewport();
   }, [items, columnSize, containerWidth, measureViewport]);
 
+  const featuredMeasureKey = featuredCard
+    ? `${featuredCard.id}:${containerWidth}`
+    : null;
+  const activeMeasuredFeaturedHeight =
+    featuredMeasureKey && measuredFeatured?.key === featuredMeasureKey
+      ? measuredFeatured.height
+      : undefined;
+
   const layout = useMemo(
     () =>
       computeMasonryLayout(
@@ -188,20 +207,52 @@ export function MasonryGrid({
               aspectRatio: featuredCard.aspectRatio,
               windowHeight: viewport.viewportHeight,
               windowWidth: viewport.viewportWidth,
+              measuredHeight: activeMeasuredFeaturedHeight,
             }
           : undefined,
         viewport.viewportWidth,
+        columnsOverride,
       ),
     [
       items,
       containerWidth,
       columnSize,
       aspectRatios,
+      featuredCard?.id,
       featuredCard?.aspectRatio,
+      activeMeasuredFeaturedHeight,
       viewport.viewportHeight,
       viewport.viewportWidth,
+      columnsOverride,
     ],
   );
+
+  // Observe the rendered featured card height so seeded left columns always match it.
+  useLayoutEffect(() => {
+    const el = featuredWrapperRef.current;
+    if (!el || !featuredMeasureKey || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const updateHeight = () => {
+      const nextHeight = Math.round(el.getBoundingClientRect().height);
+      if (nextHeight <= 0) return;
+      setMeasuredFeatured((prev) => {
+        if (prev && prev.key === featuredMeasureKey && Math.abs(prev.height - nextHeight) < 1) {
+          return prev;
+        }
+        return { key: featuredMeasureKey, height: nextHeight };
+      });
+    };
+
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    updateHeight();
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [featuredMeasureKey, layout.featuredBox?.width, layout.featuredBox?.height]);
 
   const visibleItems = useMemo(
     () =>
@@ -223,7 +274,7 @@ export function MasonryGrid({
   }, [onLoadedCountChange, visibleItems]);
 
   return (
-    <div className={styles.wrapper}>
+    <div className={flush ? styles.wrapperFlush : styles.wrapper}>
       <div
         ref={canvasRef}
         className={styles.canvas}
@@ -231,15 +282,31 @@ export function MasonryGrid({
       >
         {featuredCard && layout.featuredBox && (
           <div
+            ref={featuredWrapperRef}
+            data-featured-card="true"
+            data-hero-span={layout.featuredBox.colSpan}
+            data-right-cols={layout.featuredBox.rightCols}
+            data-total-cols={layout.columnCount}
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
               width: layout.featuredBox.width,
-              height: layout.featuredBox.height,
             }}
           >
             {featuredCard.render(layout.featuredBox)}
+          </div>
+        )}
+        {featuredCard?.renderSideContent && layout.featuredBox && layout.featuredBox.rightCols > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: layout.featuredBox.width + layout.gap,
+              right: 0,
+            }}
+          >
+            {featuredCard.renderSideContent(layout.featuredBox)}
           </div>
         )}
         {visibleItems.map((pos) => (

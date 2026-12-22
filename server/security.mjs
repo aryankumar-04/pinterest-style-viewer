@@ -215,26 +215,26 @@ function makePathError(message, statusCode) {
   return err;
 }
 
-export async function resolveSafeImagePath(rootDir, relativeId) {
+async function resolveSafePath(rootDir, relativeId, allowedExtensions, label = 'image') {
   if (typeof rootDir !== 'string' || !rootDir.trim()) {
     throw makePathError('No root folder configured', 400);
   }
   if (typeof relativeId !== 'string' || !relativeId) {
-    throw makePathError('Missing image id', 400);
+    throw makePathError(`Missing ${label} id`, 400);
   }
   if (relativeId.includes('\0')) {
-    throw makePathError('Invalid image id: null byte', 400);
+    throw makePathError(`Invalid ${label} id: null byte`, 400);
   }
   if (relativeId.startsWith('/') || relativeId.startsWith('\\')) {
-    throw makePathError('Invalid image id: leading slash', 403);
+    throw makePathError(`Invalid ${label} id: leading slash`, 403);
   }
   if (relativeId.includes(':')) {
-    throw makePathError('Invalid image id: drive letter not allowed', 403);
+    throw makePathError(`Invalid ${label} id: drive letter not allowed`, 403);
   }
 
   const segments = relativeId.split(/[/\\]+/);
   if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
-    throw makePathError('Invalid image id: traversal segment not allowed', 403);
+    throw makePathError(`Invalid ${label} id: traversal segment not allowed`, 403);
   }
 
   const resolvedRoot = path.resolve(rootDir);
@@ -245,7 +245,7 @@ export async function resolveSafeImagePath(rootDir, relativeId) {
   }
 
   const ext = path.extname(resolvedTarget).toLowerCase();
-  if (!SUPPORTED_MEDIA_EXTENSIONS.has(ext)) {
+  if (!allowedExtensions.has(ext)) {
     throw makePathError('Unsupported file type', 403);
   }
 
@@ -256,9 +256,9 @@ export async function resolveSafeImagePath(rootDir, relativeId) {
     realTarget = await fs.realpath(resolvedTarget);
   } catch (err) {
     if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
-      throw makePathError('Image not found', 404);
+      throw makePathError(`${label === 'json' ? 'Metadata' : 'Image'} not found`, 404);
     }
-    throw makePathError('Image inaccessible', 404);
+    throw makePathError(`${label === 'json' ? 'Metadata' : 'Image'} inaccessible`, 404);
   }
 
   if (!isSameOrSubpath(realTarget, realRoot)) {
@@ -269,4 +269,14 @@ export async function resolveSafeImagePath(rootDir, relativeId) {
     resolvedPath: realTarget,
     ext,
   };
+}
+
+export async function resolveSafeImagePath(rootDir, relativeId) {
+  return resolveSafePath(rootDir, relativeId, SUPPORTED_MEDIA_EXTENSIONS, 'image');
+}
+
+const SUPPORTED_JSON_EXTENSIONS = new Set(['.json']);
+
+export async function resolveSafeJsonPath(rootDir, relativeId) {
+  return resolveSafePath(rootDir, relativeId, SUPPORTED_JSON_EXTENSIONS, 'json');
 }

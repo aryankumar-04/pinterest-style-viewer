@@ -1,6 +1,8 @@
 .card {
   width: 100%;
-  height: 100%;
+  min-height: 360px;
+  max-height: 85vh;
+  max-height: 85dvh;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 24px;
@@ -8,6 +10,27 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.desktopNoticeWrap {
+  padding: 0 24px;
+}
+
+.sideSkeletonClip {
+  overflow: hidden;
+}
+
+.mediaFade {
+  animation: pinFadeIn 150ms ease;
+}
+
+@keyframes pinFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .toolbar {
@@ -140,11 +163,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .iconButton,
-  .viewLargerButton {
+  .viewLargerButton,
+  .loadMoreButton {
     transition: none;
   }
 
-  .spinner {
+  .spinner,
+  .mediaFade,
+  .skeletonCard {
     animation: none;
   }
 }
@@ -373,4 +399,125 @@
   font-weight: 600;
   color: var(--text);
   letter-spacing: -0.01em;
+}
+
+.skeletonGrid {
+  display: grid;
+  gap: 16px;
+  padding: 4px 24px 48px 24px;
+  align-items: start;
+}
+
+.skeletonGridFlush {
+  padding: 0;
+}
+
+@media (max-width: 640px) {
+  .skeletonGrid {
+    gap: 6px;
+    padding: 4px 6px calc(88px + env(safe-area-inset-bottom, 0px)) 6px;
+  }
+}
+
+.skeletonCard {
+  width: 100%;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.relatedNoticeRow {
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.relatedNoticePill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.relatedNoticeLink,
+.relatedEmptyLink {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.relatedNoticeLink:hover,
+.relatedEmptyLink:hover {
+  opacity: 0.8;
+}
+
+.relatedEmpty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.relatedEmptyText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.loadMoreWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px 36px;
+  gap: 10px;
+}
+
+.loadMoreSentinel {
+  width: 100%;
+  height: 1px;
+}
+
+.loadMoreButton {
+  height: 40px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.loadMoreButton:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.loadMoreButton:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

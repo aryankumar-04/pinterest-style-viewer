@@ -20,7 +20,9 @@
   ],
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "node scripts/dev.mjs",
+    "dev:viewer": "vite --host",
+    "helper": "node scripts/dev.mjs --helper-only",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host --port 4173 --strictPort",
     "server": "node server/index.mjs",

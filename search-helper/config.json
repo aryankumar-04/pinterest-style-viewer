@@ -1,0 +1,18 @@
+{
+  "media_folders": [],
+  "host": "127.0.0.1",
+  "port": 8765,
+  "cpu_threads": "auto",
+  "batch_size": 8,
+  "video_frames": 3,
+  "clip_min_similarity": 0.262,
+  "clip_unknown_min_similarity": 0.3,
+  "clip_relative_cutoff": 0.05,
+  "auto_tag_min_score": 0.268,
+  "auto_tag_max_per_item": 8,
+  "related_sim_floor": 0.4,
+  "related_fallback_floor": 0.2,
+  "text_weight": 0.65,
+  "clip_weight": 0.35,
+  "visual_terms_path": "../src/data/visual_terms.json"
+}
