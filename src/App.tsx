@@ -81,6 +81,7 @@ import type {
   SearchMode,
 } from './types/search';
 import { isVideoItem, pauseActiveVideo } from './utils/media';
+import { useGridPreview } from './context/GridPreviewContext';
 import { BottomNav } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { EmptyState } from './components/EmptyState';
@@ -154,7 +155,8 @@ const BASIC_NO_RESULT_HINT =
   'Basic search only checks titles and descriptions. Smart search is off, so colors and objects are not searched.';
 
 const INITIAL_LOADED_COUNT = 60;
-const BAR_FINISH_FILL_MS = 380;
+const BAR_FAST_FILL_DELAY_MS = 80;
+const BAR_FINISH_FILL_MS = 650;
 const BAR_FADE_OUT_MS = 400;
 
 function createPageId(): string {
@@ -737,10 +739,12 @@ export function App() {
     paused: false,
     finishing: false,
   });
+  const indexBarBaselineSeqRef = useRef<number | null>(null);
+  const indexBarLastSeqRef = useRef<number | null>(null);
   const indexBarActiveSeqRef = useRef<number | null>(null);
   const indexBarDoneSeqRef = useRef<number | null>(null);
   const indexBarHighWaterRef = useRef<number>(0);
-  const indexBarTimersRef = useRef<{ fade?: number; hide?: number }>({});
+  const indexBarTimersRef = useRef<{ fill?: number; fade?: number; hide?: number }>({});
 
   const [items, setItems] = useState<ImageItem[]>([]);
   const [folders, setFolders] = useState<FolderSummary[]>([]);
@@ -1399,6 +1403,10 @@ export function App() {
   // Sync top green progress bar (and Settings indexing card) from helper /status state.
   useEffect(() => {
     const clearBarTimers = () => {
+      if (indexBarTimersRef.current.fill !== undefined) {
+        window.clearTimeout(indexBarTimersRef.current.fill);
+        indexBarTimersRef.current.fill = undefined;
+      }
       if (indexBarTimersRef.current.fade !== undefined) {
         window.clearTimeout(indexBarTimersRef.current.fade);
         indexBarTimersRef.current.fade = undefined;
@@ -1411,6 +1419,8 @@ export function App() {
 
     if (!helperOnline || !helperStatus) {
       clearBarTimers();
+      indexBarBaselineSeqRef.current = null;
+      indexBarLastSeqRef.current = null;
       indexBarActiveSeqRef.current = null;
       indexBarHighWaterRef.current = 0;
       setIndexBarState({
@@ -1425,7 +1435,7 @@ export function App() {
       return;
     }
 
-    const barActive = Boolean(helperStatus.bar_active && (helperStatus.bar_total ?? 0) > 0);
+    const barActive = Boolean(helperStatus.bar_active);
     const barSeq = helperStatus.bar_seq ?? 0;
     const barDone = helperStatus.bar_done ?? 0;
     const barTotal = helperStatus.bar_total ?? 0;
@@ -1438,6 +1448,23 @@ export function App() {
     const clampedPct = Math.max(0, Math.min(100, rawPct));
     const barPaused = Boolean(helperStatus.bar_paused || helperStatus.phase === 'paused');
     const barComplete = Boolean(helperStatus.bar_complete);
+
+    // Handle helper restart where bar_seq resets to a smaller number
+    if (indexBarLastSeqRef.current !== null && barSeq < indexBarLastSeqRef.current) {
+      indexBarBaselineSeqRef.current = 0;
+      indexBarActiveSeqRef.current = null;
+      indexBarDoneSeqRef.current = null;
+      indexBarHighWaterRef.current = 0;
+    }
+    indexBarLastSeqRef.current = barSeq;
+
+    // On initial mount/connect, record baseline so old completed batches never replay on startup
+    if (indexBarBaselineSeqRef.current === null) {
+      indexBarBaselineSeqRef.current = barSeq;
+      if (!barActive) {
+        return;
+      }
+    }
 
     if (barActive) {
       clearBarTimers();
@@ -1459,46 +1486,95 @@ export function App() {
       return;
     }
 
-    if (
-      barComplete &&
-      indexBarActiveSeqRef.current === barSeq &&
-      indexBarDoneSeqRef.current !== barSeq
-    ) {
+    const sawActive = indexBarActiveSeqRef.current === barSeq;
+    const missedFastJob =
+      indexBarBaselineSeqRef.current !== null && barSeq > indexBarBaselineSeqRef.current;
+
+    if (barComplete && indexBarDoneSeqRef.current !== barSeq && (sawActive || missedFastJob)) {
       clearBarTimers();
       indexBarDoneSeqRef.current = barSeq;
       indexBarActiveSeqRef.current = null;
       const finalTotal = barTotal > 0 ? barTotal : barDone;
-      setIndexBarState({
-        visible: true,
-        fadingOut: false,
-        percent: 100,
-        done: finalTotal,
-        total: finalTotal,
-        paused: false,
-        finishing: true,
-      });
-      indexBarTimersRef.current.fade = window.setTimeout(() => {
-        indexBarTimersRef.current.fade = undefined;
-        setIndexBarState((prev) => (prev.finishing ? { ...prev, fadingOut: true } : prev));
-      }, BAR_FINISH_FILL_MS);
-      indexBarTimersRef.current.hide = window.setTimeout(() => {
-        indexBarTimersRef.current.hide = undefined;
+
+      if (sawActive) {
+        indexBarHighWaterRef.current = 100;
+        setIndexBarState({
+          visible: true,
+          fadingOut: false,
+          percent: 100,
+          done: finalTotal,
+          total: finalTotal,
+          paused: false,
+          finishing: true,
+        });
+        indexBarTimersRef.current.fade = window.setTimeout(() => {
+          indexBarTimersRef.current.fade = undefined;
+          setIndexBarState((prev) => (prev.finishing ? { ...prev, fadingOut: true } : prev));
+        }, BAR_FINISH_FILL_MS);
+        indexBarTimersRef.current.hide = window.setTimeout(() => {
+          indexBarTimersRef.current.hide = undefined;
+          indexBarHighWaterRef.current = 0;
+          setIndexBarState({
+            visible: false,
+            fadingOut: false,
+            percent: 0,
+            done: 0,
+            total: 0,
+            paused: false,
+            finishing: false,
+          });
+        }, BAR_FINISH_FILL_MS + BAR_FADE_OUT_MS);
+      } else {
+        // Fast job finished between two /status polls: play a quick 0% -> 100% animation (~1s total)
         indexBarHighWaterRef.current = 0;
         setIndexBarState({
-          visible: false,
+          visible: true,
           fadingOut: false,
           percent: 0,
           done: 0,
-          total: 0,
+          total: finalTotal,
           paused: false,
-          finishing: false,
+          finishing: true,
         });
-      }, BAR_FINISH_FILL_MS + BAR_FADE_OUT_MS);
+        indexBarTimersRef.current.fill = window.setTimeout(() => {
+          indexBarTimersRef.current.fill = undefined;
+          indexBarHighWaterRef.current = 100;
+          setIndexBarState({
+            visible: true,
+            fadingOut: false,
+            percent: 100,
+            done: finalTotal,
+            total: finalTotal,
+            paused: false,
+            finishing: true,
+          });
+        }, BAR_FAST_FILL_DELAY_MS);
+        indexBarTimersRef.current.fade = window.setTimeout(() => {
+          indexBarTimersRef.current.fade = undefined;
+          setIndexBarState((prev) => (prev.finishing ? { ...prev, fadingOut: true } : prev));
+        }, BAR_FAST_FILL_DELAY_MS + BAR_FINISH_FILL_MS);
+        indexBarTimersRef.current.hide = window.setTimeout(() => {
+          indexBarTimersRef.current.hide = undefined;
+          indexBarHighWaterRef.current = 0;
+          setIndexBarState({
+            visible: false,
+            fadingOut: false,
+            percent: 0,
+            done: 0,
+            total: 0,
+            paused: false,
+            finishing: false,
+          });
+        }, BAR_FAST_FILL_DELAY_MS + BAR_FINISH_FILL_MS + BAR_FADE_OUT_MS);
+      }
     }
   }, [helperOnline, helperStatus]);
 
   useEffect(() => {
     return () => {
+      if (indexBarTimersRef.current.fill !== undefined) {
+        window.clearTimeout(indexBarTimersRef.current.fill);
+      }
       if (indexBarTimersRef.current.fade !== undefined) {
         window.clearTimeout(indexBarTimersRef.current.fade);
       }
@@ -1879,6 +1955,7 @@ export function App() {
       searchCacheRef.current.clear();
       relatedCacheRef.current?.clear();
       setHelperSyncNonce((n) => n + 1);
+      void refreshHelperHealth();
       window.setTimeout(() => {
         void refreshHelperHealth();
       }, 400);
@@ -1954,6 +2031,7 @@ export function App() {
       searchCacheRef.current.clear();
       relatedCacheRef.current?.clear();
       setHelperSyncNonce((n) => n + 1);
+      void refreshHelperHealth();
       window.setTimeout(() => {
         void refreshHelperHealth();
       }, 400);
@@ -2517,6 +2595,29 @@ export function App() {
   }, [currentPage.pageId, currentPage.scope.kind, currentPage.type, likedIds]);
 
   const mediaFilter: MediaFilter = settings.mediaFilter ?? 'all';
+  const { stopPreview } = useGridPreview();
+
+  const currentFolderFilterId =
+    currentPage.scope.kind === 'home' ? currentPage.scope.folderFilterId : null;
+
+  // Stop any active grid preview on page, detail view, tab, filter, search, or sort changes.
+  useEffect(() => {
+    stopPreview();
+  }, [
+    stopPreview,
+    currentPage.pageId,
+    currentPage.type,
+    currentPage.tab,
+    currentPage.imageId,
+    currentPage.sortOrder,
+    settings.sortOrder,
+    currentPage.scope.kind,
+    currentPage.scope.searchQuery,
+    currentFolderFilterId,
+    mediaFilter,
+    shuffleNonce,
+    searchNonce,
+  ]);
 
   const handleMediaFilterChange = useCallback(
     (nextFilter: MediaFilter) => {

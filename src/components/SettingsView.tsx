@@ -214,7 +214,8 @@ export function SettingsView({
   const useBarNumbers = Boolean(
     helperOnline && indexBarState && (indexBarState.visible || indexBarState.finishing) && indexBarState.total > 0,
   );
-  const showIndexCard = helperOnline && (isIndexingPhase || Boolean(indexBarState?.finishing));
+  const showIndexCard =
+    helperOnline && (isIndexingPhase || Boolean(indexBarState?.visible || indexBarState?.finishing));
   const progressDone = useBarNumbers
     ? indexBarState!.done
     : (helperStatus?.bar_total ?? 0) > 0

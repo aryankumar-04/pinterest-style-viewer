@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterable
 
 from app.backup import maybe_create_daily_backup
 from app.config import AppConfig, normalize_folder_str
@@ -79,13 +79,21 @@ class Indexer:
         self._folder_totals: dict[str, int] = {}
         self._folder_pending: dict[str, int] = {}
         self._folder_scanning: set[str] = set()
-        # Cross-folder progress bar session state (only counts truly new/changed files)
+        # Cross-folder progress bar session state (counts all supported files in processed folders)
         self._batch_active: bool = False
+        self._batch_scanning: bool = False
         self._batch_complete: bool = False
         self._batch_seq: int = 0
         self._batch_done: dict[str, str] = {}     # abs_key -> folder_key
         self._batch_pending: dict[str, str] = {}  # abs_key -> folder_key
+        self._batch_target_folders: set[str] = set()
+        self._batch_pending_bar_trigger: bool = False
+        self._batch_pending_explicit_all: bool = False
+        self._batch_anchor_pct: float = 0.0
+        self._batch_anchor_done: int = 0
         self._batch_high_water: float = 0.0
+        self._batch_last_done: int = 0
+        self._batch_last_total: int = 0
         self._batch_errors: int = 0
         self._folder_requeue_flag: bool = False
         self._run_lock = threading.Lock()
@@ -139,6 +147,7 @@ class Indexer:
                     self._batch_pending = {
                         ak: fk for ak, fk in self._batch_pending.items() if fk not in removed_folder_keys
                     }
+                    self._batch_target_folders -= removed_folder_keys
                     self._folder_pending = {
                         fk: cnt for fk, cnt in self._folder_pending.items() if fk not in removed_folder_keys
                     }
@@ -146,26 +155,36 @@ class Indexer:
                         fk for fk in self._folder_scanning if fk not in removed_folder_keys
                     }
                     if self._batch_active:
+                        self._reanchor_locked()
                         done_cnt = len(self._batch_done)
                         pending_cnt = len(self._batch_pending)
                         total_cnt = done_cnt + pending_cnt
                         self._status.done = done_cnt
                         self._status.total = total_cnt
-                        if total_cnt > 0:
-                            real_pct = (done_cnt / total_cnt) * 100.0
-                            if real_pct > self._batch_high_water:
-                                self._batch_high_water = real_pct
-                        if pending_cnt == 0 and not added_folder_keys and not self._run_lock.locked():
+                        self._update_batch_progress_locked()
+                        if (
+                            pending_cnt == 0
+                            and not added_folder_keys
+                            and not self._batch_scanning
+                            and not self._run_lock.locked()
+                        ):
                             self._finalize_batch_locked()
-                if added_folder_keys and self._batch_active:
-                    self._folder_requeue_flag = True
+                if added_folder_keys:
+                    if trigger_sync:
+                        self._batch_target_folders |= added_folder_keys
+                        self._batch_pending_bar_trigger = True
+                        self._start_batch_locked(scanning=True)
+                        if self._status.phase != "paused":
+                            self._status.phase = "scanning"
+                    if self._run_lock.locked():
+                        self._folder_requeue_flag = True
 
         deactivated = self.db.deactivate_outside_folders(cleaned)
         self.db.refresh_vectors()
         self.db.bump_sync_version()
         if deactivated > 0:
             self._notify_text_changed(rescan_visual=True)
-        if trigger_sync:
+        if trigger_sync and (added_folder_keys or removed_folder_keys):
             self.request_sync(immediate=True)
         return cleaned
 
@@ -219,11 +238,56 @@ class Indexer:
         with self._status_lock:
             return abs_key in self._batch_pending
 
+    def _start_batch_locked(self, scanning: bool = False) -> None:
+        if not self._batch_active:
+            self._batch_seq += 1
+            self._batch_active = True
+            self._batch_complete = False
+            self._batch_done = {}
+            self._batch_pending = {}
+            self._batch_anchor_pct = 0.0
+            self._batch_anchor_done = 0
+            self._batch_high_water = 0.0
+            self._batch_last_done = 0
+            self._batch_last_total = 0
+            self._batch_errors = 0
+        if scanning:
+            self._batch_scanning = True
+
+    def _reanchor_locked(self) -> None:
+        self._batch_anchor_pct = self._batch_high_water
+        self._batch_anchor_done = len(self._batch_done)
+
+    def _add_pending_items_locked(self, items: Iterable[tuple[str, str]]) -> None:
+        new_items: list[tuple[str, str]] = []
+        for abs_key, folder_key in items:
+            if abs_key in self._batch_done or abs_key in self._batch_pending:
+                continue
+            new_items.append((abs_key, folder_key))
+        if not new_items:
+            return
+        if self._batch_high_water > 0.0:
+            self._reanchor_locked()
+        for abs_key, folder_key in new_items:
+            self._batch_pending[abs_key] = folder_key
+
     def _mark_batch_done(self, abs_key: str, folder_key: str) -> None:
         with self._status_lock:
             if abs_key in self._batch_pending:
                 self._batch_pending.pop(abs_key, None)
                 self._batch_done[abs_key] = folder_key
+                self._update_batch_progress_locked()
+
+    def _mark_batch_done_many(self, items: Iterable[tuple[str, str]]) -> None:
+        with self._status_lock:
+            changed = False
+            for abs_key, folder_key in items:
+                if abs_key in self._batch_pending:
+                    self._batch_pending.pop(abs_key, None)
+                    self._batch_done[abs_key] = folder_key
+                    changed = True
+            if changed:
+                self._update_batch_progress_locked()
 
     def _update_batch_progress_locked(self, fps: float | None = None, eta: float | None = None) -> None:
         done_cnt = len(self._batch_done)
@@ -237,10 +301,14 @@ class Indexer:
         if eta is not None:
             self._status.eta_seconds = eta
         if total_cnt > 0:
-            real_pct = (done_cnt / total_cnt) * 100.0
+            denom = max(1, total_cnt - self._batch_anchor_done)
+            numer = max(0, done_cnt - self._batch_anchor_done)
+            real_pct = self._batch_anchor_pct + (100.0 - self._batch_anchor_pct) * (numer / denom)
+            if real_pct > 100.0:
+                real_pct = 100.0
             # Never complete to 100% while more work is already queued to join this bar
-            if pending_cnt == 0 and self._has_pending_sync():
-                real_pct = min(self._batch_high_water, 99.0)
+            if pending_cnt == 0 and (self._has_pending_sync() or self._batch_scanning):
+                real_pct = min(max(self._batch_high_water, real_pct), 99.0)
             if real_pct > self._batch_high_water:
                 self._batch_high_water = real_pct
 
@@ -249,30 +317,31 @@ class Indexer:
             done_cnt = len(self._batch_done)
             pending_cnt = len(self._batch_pending)
             total_cnt = done_cnt + pending_cnt
-            if done_cnt > 0:
-                self._status.done = done_cnt
-                self._status.total = max(total_cnt, done_cnt)
-                self._batch_high_water = 100.0
-                self._batch_complete = True
-            else:
-                self._status.done = 0
-                self._status.total = 0
-                self._batch_high_water = 0.0
-                self._batch_complete = False
+            final_total = max(total_cnt, done_cnt)
+            self._batch_last_done = final_total
+            self._batch_last_total = final_total
+            self._status.done = final_total
+            self._status.total = final_total
+            self._batch_high_water = 100.0
+            self._batch_complete = True
             self._batch_active = False
+            self._batch_scanning = False
             self._batch_pending.clear()
             self._batch_done.clear()
+            self._batch_target_folders.clear()
+            self._batch_pending_bar_trigger = False
+            self._batch_pending_explicit_all = False
 
     def get_status(self) -> dict[str, Any]:
         with self._status_lock:
             base = self._status.to_dict(sync_version=self.db.sync_version)
             phase = self._status.phase
-            bar_active = bool(self._batch_active and (len(self._batch_done) + len(self._batch_pending)) > 0)
-            bar_done = len(self._batch_done) if self._batch_active else (self._status.done if self._batch_complete else 0)
+            bar_active = bool(self._batch_active)
+            bar_done = len(self._batch_done) if bar_active else (self._batch_last_done if self._batch_complete else 0)
             bar_total = (
                 len(self._batch_done) + len(self._batch_pending)
-                if self._batch_active
-                else (self._status.total if self._batch_complete else 0)
+                if bar_active
+                else (self._batch_last_total if self._batch_complete else 0)
             )
             bar_percent = round(min(100.0, max(0.0, self._batch_high_water)), 2) if (bar_active or self._batch_complete) else 0.0
             bar_seq = self._batch_seq
@@ -365,6 +434,12 @@ class Indexer:
 
     def start_background_scan(self) -> bool:
         """Queue an immediate background scan on the single worker."""
+        with self._status_lock:
+            self._batch_pending_bar_trigger = True
+            self._batch_pending_explicit_all = True
+            self._start_batch_locked(scanning=True)
+            if self._status.phase != "paused":
+                self._status.phase = "scanning"
         self.request_sync(immediate=True)
         return True
 
@@ -388,6 +463,7 @@ class Indexer:
     def run_incremental_scan(
         self,
         scanned_files: list[ScannedFile] | None = None,
+        allow_bar: bool = True,
     ) -> dict[str, int]:
         """Run one incremental sync pass (reusing cached embeddings) and return counts."""
         if not self._run_lock.acquire(blocking=False):
@@ -421,15 +497,22 @@ class Indexer:
         try:
             with self._status_lock:
                 self._folder_requeue_flag = False
-                if not self._batch_active:
+                bar_triggered = allow_bar and (self._batch_pending_bar_trigger or self._batch_active)
+                explicit_all = self._batch_pending_explicit_all
+                target_folders = set(self._batch_target_folders)
+                self._batch_pending_bar_trigger = False
+                if bar_triggered:
+                    self._start_batch_locked(scanning=True)
+                    if self._status.phase != "paused":
+                        self._status.phase = "scanning"
+                    self._update_batch_progress_locked()
+                else:
                     self._status.phase = "scanning"
                     self._status.done = 0
                     self._status.total = 0
                     self._status.errors = 0
                     self._status.files_per_sec = 0.0
                     self._status.eta_seconds = None
-                elif self._status.phase != "paused":
-                    self._status.phase = "scanning"
             folders = self.get_folders_snapshot()
             files = scanned_files if scanned_files is not None else scan_media_folders(folders)
             # Record authoritative on-disk totals per active folder
@@ -437,6 +520,7 @@ class Indexer:
             for sf in files:
                 fkey = normalize_abs_key(sf.folder_path)
                 folder_totals_now[fkey] = folder_totals_now.get(fkey, 0) + 1
+            active_folder_keys_now = set(folder_totals_now.keys())
             with self._status_lock:
                 self._folder_totals = folder_totals_now
             existing = self.db.get_all_existing()
@@ -451,10 +535,13 @@ class Indexer:
             ]
 
             to_reactivate: list[str] = []
+            to_reactivate_pairs: list[tuple[str, str]] = []
             to_text_only: list[tuple[ScannedFile, ExistingRecord]] = []
             to_hash_candidates: list[tuple[ScannedFile, bool]] = []
+            already_ready_pairs: list[tuple[str, str]] = []
 
             for sf in files:
+                fkey = normalize_abs_key(sf.folder_path)
                 rec = existing.get(sf.abs_key)
                 if rec is None:
                     to_hash_candidates.append((sf, True))
@@ -471,6 +558,9 @@ class Indexer:
                     # Retry corrupt media only if its mtime/size changes
                     if not rec.active:
                         to_reactivate.append(rec.abs_key)
+                        to_reactivate_pairs.append((rec.abs_key, fkey))
+                    else:
+                        already_ready_pairs.append((sf.abs_key, fkey))
                     counts["skipped"] += 1
                     continue
 
@@ -480,12 +570,47 @@ class Indexer:
 
                 if not rec.active:
                     to_reactivate.append(rec.abs_key)
+                    to_reactivate_pairs.append((rec.abs_key, fkey))
                     counts["reactivated"] += 1
 
                 if _mtime_differs(sf.json_mtime, rec.json_mtime):
                     to_text_only.append((sf, rec))
                 else:
+                    if rec.active:
+                        already_ready_pairs.append((sf.abs_key, fkey))
                     counts["skipped"] += 1
+
+            # Register ALL supported files in target folder(s) (or all work items on watcher/poll sync)
+            has_file_work = bool(to_reactivate or to_text_only or to_hash_candidates)
+            with self._status_lock:
+                # Merge any folders added while scan_media_folders() was running
+                target_folders |= self._batch_target_folders
+                if self._batch_pending_explicit_all:
+                    explicit_all = True
+                if allow_bar and (self._batch_active or has_file_work):
+                    self._start_batch_locked(scanning=False)
+                    self._batch_scanning = False
+                    # All files that actually need work belong in the bar
+                    work_pairs: list[tuple[str, str]] = list(to_reactivate_pairs)
+                    for sf, _rec in to_text_only:
+                        fk = normalize_abs_key(sf.folder_path)
+                        if fk in active_folder_keys_now:
+                            work_pairs.append((sf.abs_key, fk))
+                    for sf, _is_new in to_hash_candidates:
+                        fk = normalize_abs_key(sf.folder_path)
+                        if fk in active_folder_keys_now:
+                            work_pairs.append((sf.abs_key, fk))
+                    # For added/re-added or explicitly scanned folders, include ALL supported files
+                    for sf in files:
+                        fk = normalize_abs_key(sf.folder_path)
+                        if fk not in active_folder_keys_now:
+                            continue
+                        if explicit_all or fk in target_folders:
+                            work_pairs.append((sf.abs_key, fk))
+                    self._add_pending_items_locked(work_pairs)
+                    self._update_batch_progress_locked()
+                elif not allow_bar:
+                    self._batch_scanning = False
 
             # 1. Hide deleted / removed files without deleting cached embeddings
             if removed_keys:
@@ -493,20 +618,31 @@ class Indexer:
                 self.db.refresh_vectors()
                 self.db.bump_sync_version()
 
+            # Already-active, unchanged files are immediately search-ready
+            if already_ready_pairs:
+                self._mark_batch_done_many(already_ready_pairs)
+
             # 2. Re-activate previously cached files that returned to active folders
             if to_reactivate:
                 self.db.activate_by_abs_keys(to_reactivate)
                 self.db.refresh_vectors()
                 self.db.bump_sync_version()
+                text_only_keys = {sf.abs_key for sf, _rec in to_text_only}
+                self._mark_batch_done_many(
+                    (ak, fk) for ak, fk in to_reactivate_pairs if ak not in text_only_keys
+                )
 
             # 3. Text-only updates (JSON added/changed without touching embeddings)
             if to_text_only:
                 text_batch: list[dict[str, Any]] = []
+                text_batch_keys: list[tuple[str, str]] = []
                 for sf, _rec in to_text_only:
+                    sf_fkey = normalize_abs_key(sf.folder_path)
                     meta, json_err = read_json_metadata(sf.json_path, sf.pin_id)
                     if json_err or meta is None:
                         logger.warning("Skipping invalid JSON for %s: %s", sf.rel_path, json_err)
                         counts["skipped"] += 1
+                        self._mark_batch_done(sf.abs_key, sf_fkey)
                         continue
                     text_batch.append(
                         {
@@ -524,26 +660,33 @@ class Indexer:
                             "active": True,
                         }
                     )
+                    text_batch_keys.append((sf.abs_key, sf_fkey))
                     counts["text_only"] += 1
                     if len(text_batch) >= self.cfg.commit_interval:
                         self.db.update_text_batch(text_batch)
                         self.db.refresh_vectors()
                         self.db.bump_sync_version()
+                        self._mark_batch_done_many(text_batch_keys)
                         self._notify_text_changed(rescan_visual=False)
                         text_batch.clear()
+                        text_batch_keys.clear()
                 if text_batch:
                     self.db.update_text_batch(text_batch)
                     self.db.refresh_vectors()
                     self.db.bump_sync_version()
+                    self._mark_batch_done_many(text_batch_keys)
                     self._notify_text_changed(rescan_visual=False)
+                    text_batch_keys.clear()
 
             # 4. Wait until new/changed files finish copying, compute hash, reuse cache where possible
             reused_rows: list[dict[str, Any]] = []
+            reused_batch_keys: list[tuple[str, str]] = []
             embed_queue: list[tuple[ScannedFile, bool, str]] = []
 
             for sf, is_new in to_hash_candidates:
                 if self._stop_event.is_set():
                     break
+                sf_fkey = normalize_abs_key(sf.folder_path)
                 ready, stable_size, stable_mtime = wait_until_file_ready(
                     sf.abs_path,
                     wait_seconds=self.cfg.file_ready_wait_seconds,
@@ -553,6 +696,7 @@ class Indexer:
                 if not ready:
                     logger.debug("File not ready yet (will retry next sync): %s", sf.abs_path)
                     counts["skipped"] += 1
+                    self._mark_batch_done(sf.abs_key, sf_fkey)
                     continue
                 if stable_size != sf.size or _mtime_differs(stable_mtime, sf.mtime):
                     sf = ScannedFile(
@@ -571,18 +715,22 @@ class Indexer:
                 except OSError as exc:
                     logger.debug("Could not hash %s (%s); will retry next sync", sf.rel_path, exc)
                     counts["skipped"] += 1
+                    self._mark_batch_done(sf.abs_key, sf_fkey)
                     continue
 
                 if content_hash in cached_hashes:
                     reused_rows.append(
                         self._build_ok_row(sf, content_hash, model_ver, embedding=None)
                     )
+                    reused_batch_keys.append((sf.abs_key, sf_fkey))
                     counts["reused"] += 1
                     if len(reused_rows) >= self.cfg.commit_interval:
                         self.db.upsert_items_batch(reused_rows)
                         self.db.refresh_vectors()
                         self.db.bump_sync_version()
+                        self._mark_batch_done_many(reused_batch_keys)
                         reused_rows.clear()
+                        reused_batch_keys.clear()
                 else:
                     embed_queue.append((sf, is_new, content_hash))
 
@@ -590,7 +738,9 @@ class Indexer:
                 self.db.upsert_items_batch(reused_rows)
                 self.db.refresh_vectors()
                 self.db.bump_sync_version()
+                self._mark_batch_done_many(reused_batch_keys)
                 reused_rows.clear()
+                reused_batch_keys.clear()
 
             # 5. Embed only truly unseen content (never embed duplicate content twice)
             total_embed = len(embed_queue)
@@ -604,22 +754,14 @@ class Indexer:
             with self._status_lock:
                 self._folder_pending = pending_per_folder
                 self._folder_scanning = set(pending_per_folder.keys())
-                if total_embed > 0 and pending_per_folder:
-                    if not self._batch_active:
-                        self._batch_seq += 1
-                        self._batch_active = True
-                        self._batch_complete = False
-                        self._batch_done = {}
-                        self._batch_pending = {}
-                        self._batch_high_water = 0.0
-                        self._batch_errors = 0
-                    for q_sf, _q_new, _q_hash in embed_queue:
-                        qfkey = normalize_abs_key(q_sf.folder_path)
-                        if qfkey not in active_folder_keys:
-                            continue
-                        if q_sf.abs_key in self._batch_done:
-                            continue
-                        self._batch_pending[q_sf.abs_key] = qfkey
+                if allow_bar and total_embed > 0 and pending_per_folder:
+                    self._start_batch_locked(scanning=False)
+                    embed_pairs = [
+                        (q_sf.abs_key, normalize_abs_key(q_sf.folder_path))
+                        for q_sf, _q_new, _q_hash in embed_queue
+                        if normalize_abs_key(q_sf.folder_path) in active_folder_keys
+                    ]
+                    self._add_pending_items_locked(embed_pairs)
                     self._update_batch_progress_locked()
             if total_embed > 0 and not self._stop_event.is_set():
                 if not self.embedder.is_loaded:
@@ -640,9 +782,13 @@ class Indexer:
                 vid_done = 0
                 pending_db_rows: list[dict[str, Any]] = []
                 pending_tag_entries: list[tuple[str, Any]] = []
+                pending_batch_keys: list[tuple[str, str]] = []
 
                 def _flush_pending_batch() -> None:
                     if not pending_db_rows:
+                        if pending_batch_keys:
+                            self._mark_batch_done_many(pending_batch_keys)
+                            pending_batch_keys.clear()
                         return
                     self.db.upsert_items_batch(pending_db_rows)
                     if pending_tag_entries and self._auto_tagger is not None:
@@ -654,6 +800,9 @@ class Indexer:
                     pending_db_rows.clear()
                     self.db.refresh_vectors()
                     self.db.bump_sync_version()
+                    if pending_batch_keys:
+                        self._mark_batch_done_many(pending_batch_keys)
+                        pending_batch_keys.clear()
 
                 idx = 0
                 while idx < total_embed:
@@ -671,7 +820,7 @@ class Indexer:
                     sf_fkey = normalize_abs_key(sf.folder_path)
 
                     # Skip files whose folder was removed while indexing
-                    if not self._is_key_pending(sf.abs_key):
+                    if allow_bar and self._batch_active and not self._is_key_pending(sf.abs_key):
                         idx += 1
                         continue
 
@@ -681,9 +830,9 @@ class Indexer:
                         pending_db_rows.append(
                             self._build_ok_row(sf, content_hash, model_ver, embedding=None)
                         )
+                        pending_batch_keys.append((sf.abs_key, sf_fkey))
                         counts["reused"] += 1
                         done += 1
-                        self._mark_batch_done(sf.abs_key, sf_fkey)
                     elif sf.kind == "image":
                         t_batch = time.perf_counter()
                         img_group: list[tuple[ScannedFile, bool, str, Any]] = []
@@ -697,7 +846,8 @@ class Indexer:
                             if any(item[2] == cand_hash for item in img_group):
                                 break
                             idx += 1
-                            if not self._is_key_pending(cand_sf.abs_key):
+                            cand_fkey = normalize_abs_key(cand_sf.folder_path)
+                            if allow_bar and self._batch_active and not self._is_key_pending(cand_sf.abs_key):
                                 continue
                             try:
                                 pil_img = load_rgb_image(cand_sf.abs_path)
@@ -707,11 +857,11 @@ class Indexer:
                                 pending_db_rows.append(
                                     self._build_error_row(cand_sf, cand_hash, model_ver, f"Image load failed: {exc}")
                                 )
+                                pending_batch_keys.append((cand_sf.abs_key, cand_fkey))
                                 counts["errors"] += 1
                                 with self._status_lock:
                                     self._batch_errors += 1
                                 done += 1
-                                self._mark_batch_done(cand_sf.abs_key, normalize_abs_key(cand_sf.folder_path))
 
                         if img_group:
                             try:
@@ -724,12 +874,12 @@ class Indexer:
                                     pending_db_rows.append(
                                         self._build_ok_row(g_sf, g_hash, model_ver, embedding=vec)
                                     )
+                                    pending_batch_keys.append((g_sf.abs_key, g_fkey))
                                     pending_tag_entries.append((g_hash, vec))
                                     cached_hashes.add(g_hash)
                                     counts["new" if g_new else "changed"] += 1
                                     done += 1
                                     img_done += 1
-                                    self._mark_batch_done(g_sf.abs_key, g_fkey)
                             except Exception as exc:
                                 logger.warning("Batch image encode failed (%s), retrying singly", exc)
                                 for g_sf, g_new, g_hash, g_img in img_group:
@@ -753,8 +903,8 @@ class Indexer:
                                         counts["errors"] += 1
                                         with self._status_lock:
                                             self._batch_errors += 1
+                                    pending_batch_keys.append((g_sf.abs_key, g_fkey))
                                     done += 1
-                                    self._mark_batch_done(g_sf.abs_key, g_fkey)
                         img_time += time.perf_counter() - t_batch
                     else:
                         t_vid = time.perf_counter()
@@ -776,9 +926,12 @@ class Indexer:
                             counts["errors"] += 1
                             with self._status_lock:
                                 self._batch_errors += 1
+                        pending_batch_keys.append((sf.abs_key, sf_fkey))
                         done += 1
-                        self._mark_batch_done(sf.abs_key, sf_fkey)
                         vid_time += time.perf_counter() - t_vid
+
+                    if len(pending_db_rows) >= self.cfg.commit_interval or sf.kind == "video":
+                        _flush_pending_batch()
 
                     elapsed = max(1e-6, time.perf_counter() - start_t)
                     fps = done / elapsed
@@ -793,10 +946,7 @@ class Indexer:
                         eta_str = f"{eta:.1f}s" if eta is not None else "?"
                         print(f"[index] {report_done}/{report_total} ({fps:.2f} files/s, ETA {eta_str})")
 
-                    if len(pending_db_rows) >= self.cfg.commit_interval:
-                        _flush_pending_batch()
-
-                if pending_db_rows:
+                if pending_db_rows or pending_batch_keys:
                     _flush_pending_batch()
 
                 self.last_timing = {
@@ -823,7 +973,9 @@ class Indexer:
             print(f"[scan] {summary}")
             logger.info("Scan finished: %s (errors=%d)", summary, counts["errors"])
 
-            continue_batch = (requeued_mid_run or self._has_pending_sync()) and not self._stop_event.is_set()
+            with self._status_lock:
+                folder_requeued = self._folder_requeue_flag
+            continue_batch = (requeued_mid_run or folder_requeued or self._has_pending_sync()) and not self._stop_event.is_set()
             if continue_batch:
                 with self._status_lock:
                     self._folder_requeue_flag = False

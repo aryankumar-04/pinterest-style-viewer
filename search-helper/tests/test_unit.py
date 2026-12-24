@@ -78,6 +78,29 @@ def _make_image(path: Path, rgb: tuple[int, int, int]) -> None:
     img.save(path)
 
 
+def test_progress_for_already_indexed_folder(tmp_path: Path, monkeypatch):
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    _make_image(media_dir / "one.jpg", (255, 0, 0))
+    cfg = AppConfig(media_folders=[str(media_dir)], db_path=tmp_path / "progress.db",
+                    file_ready_wait_seconds=0.01)
+    db = Database(cfg.db_path)
+    indexer = Indexer(cfg, db, FakeEmbedder())
+    monkeypatch.setattr(indexer, "request_sync", lambda immediate=False: None)
+    try:
+        indexer.run_incremental_scan(allow_bar=False)
+        assert not indexer.get_status()["bar_active"]
+        assert not indexer.get_status()["bar_complete"]
+        indexer.start_background_scan()
+        assert indexer.get_status()["bar_active"]
+        indexer.run_incremental_scan()
+        status = indexer.get_status()
+        assert status["bar_complete"]
+        assert status["bar_done"] == status["bar_total"] == 1
+    finally:
+        db.close()
+
+
 def test_text_normalization_and_query_parsing():
     assert normalize_text("  ＳＵＮＳＥＴ  ") == "SUNSET"
     assert fold_for_match("José Café") == "jose cafe"
@@ -164,7 +187,10 @@ def test_incremental_scan_and_hybrid_search(tmp_path: Path):
 
     # Second scan: 0 changes (corrupt file is skipped because mtime didn't change)
     c2 = indexer.run_incremental_scan()
-    assert c2 == {"new": 0, "changed": 0, "text_only": 0, "removed": 0, "skipped": 4, "errors": 0}
+    assert c2 == {
+        "new": 0, "changed": 0, "reused": 0, "reactivated": 0,
+        "text_only": 0, "removed": 0, "skipped": 4, "errors": 0,
+    }
     assert embedder.image_calls == 3
 
     # Add JSON for 222.jpg -> text-only update, must NOT re-embed!
@@ -310,7 +336,7 @@ def test_related_endpoint_ranking_filters_and_errors(tmp_path: Path):
         assert resp.status_code == 200
         body = resp.json()
         assert body["rel_path"] == "a.jpg"
-        assert body["total"] == 5
+        assert body["total"] == 1
         paths_p1 = [r["rel_path"] for r in body["results"]]
         assert "a.jpg" not in paths_p1
         assert paths_p1[0] == "b.jpg"

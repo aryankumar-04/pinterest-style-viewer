@@ -9,10 +9,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import AppConfig
-from app.db import Database
+from app.db import Database, build_folder_signature
 from app.server import create_app
 from app.spellcheck import SpellChecker, load_common_english_words
 from app.suggest import SuggestionManager
+from test_unit import FakeEmbedder
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TEST_CASES_PATH = REPO_ROOT / "src" / "data" / "spelling_test_cases.json"
@@ -67,9 +68,9 @@ def test_suggest_endpoint_and_search_correction(tmp_path: Path):
     db = Database(cfg.db_path)
 
     # Insert a cached visual term hit (additive table)
-    db.upsert_visual_term_hits([("avalanche", 3), ("white dress", 5)])
+    db.upsert_visual_term_hits(build_folder_signature(cfg.media_folders), [("avalanche", 3), ("white dress", 5)])
 
-    app = create_app(cfg, db=db, embedder=None, auto_scan=False)
+    app = create_app(cfg, db=db, embedder=FakeEmbedder(), auto_scan=False)
     with TestClient(app) as client:
         app.state.indexer.run_incremental_scan()
         app.state.suggestions.rebuild_now()

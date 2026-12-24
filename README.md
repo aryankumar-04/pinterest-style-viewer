@@ -114,14 +114,15 @@ A quick look at Mosaic running locally across its gallery, expanded view, lightb
 ### 📁 Folder & Library
 - **Multi-Folder Libraries**: Add multiple local directories via the native Windows Explorer folder dialog (`POST /api/folder/pick`), view folder cover previews in **Folders**, rescan on demand, or remove folders with confirmation prompts.
 - **Recursive Scanning**: Walks subdirectories with symlink-cycle protection and natural numeric filename sorting (`Intl.Collator`).
-- **Broad Format Support**: Indexes `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`, and `.bmp` files, and gracefully flags missing directories (`Folder not found`).
+- **Broad Format Support**: Indexes `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`, and `.bmp` images and `.mp4`, `.webm`, `.mov`, `.m4v`, and `.ogv` videos. Missing directories are flagged (`Folder not found`). Video playback depends on browser codec support.
 
 ### 🖼️ Browsing & Viewer
 - **Virtualized Masonry Grid**: Window-scrolled masonry layout (`OVERSCAN_PX = 700` with `ResizeObserver`) and lazy thumbnail acquisition for low memory overhead.
 - **Search & Folder Chips**: Sticky top search pill filters across image filenames and folder names, paired with clearable active-folder filter chips.
 - **Expanded View**: Click any pin to open an embedded hero card alongside related images from the same root folder on desktop, or a dedicated hero stage above a *"More like this"* masonry grid on tablet and mobile (`Esc` returns back).
 - **Large Image Overlay**: Full-screen blurred lightbox with keyboard navigation (`ArrowLeft` / `ArrowRight`, `Esc`), focus trapping (`Tab` / `Shift+Tab`), `1x`–`4x` zoom (`+`/`-` buttons/keys, scroll wheel, or double-click toggle), pointer-drag panning, and **Copy file name**.
-- **Video Support**: Now supports videos with a custom progress bar and a mute button.
+- **Video Support**: Preview videos inline on the main grid by moving the mouse over a card or long-pressing on touch devices. Previews start muted and include a mute button. Open a video for playback with a custom progress bar and mute control.
+- **Indexing Progress**: A top progress bar shows search indexing activity when folders are added or scanned, including previously indexed files in those folders. It also indicates paused indexing and briefly shows completion.
 
 ### ❤️ Likes
 - **One-Click Favoriting**: Toggle likes directly from pin cards, the expanded view toolbar, or the full-screen overlay.
@@ -174,6 +175,8 @@ flowchart LR
 | **Icons & Typography** | Lucide React (`^0.475.0`), `@fontsource/inter` (`^5.1.1`) | Crisp UI icons and offline self-hosted Inter font files |
 | **Backend Server** | Node.js + Express (`^5.1.0`) | Loopback HTTP API, static `dist/` serving, and image streaming |
 | **Image Processing** | Sharp (`^0.34.1`) | EXIF auto-orientation, resizing (`480px`), and WebP thumbnail caching |
+| **Smart Search** | Python, CLIP, FastAPI, SQLite FTS5 | Local visual embeddings, text search, and suggestions |
+| **Progress UI** | Radix UI Progress | Accessible indexing progress indicator |
 | **OS & Persistence** | PowerShell / Win32 COM, JSON Store | Native Windows folder dialog and atomic `%APPDATA%\Mosaic` storage |
 
 ---
@@ -203,10 +206,14 @@ pinterest-style-viewer/
 │   │   ├── LargeViewOverlay.*    # Full-screen zoom/pan lightbox
 │   │   ├── LeftRail.*            # Desktop/tablet left navigation rail
 │   │   ├── MasonryGrid.*         # Virtualized multi-column masonry layout
-│   │   ├── PinCard.*             # Individual image pin card with like & menu
+│   │   ├── PinCard.*             # Image and video cards with inline previews, likes & menu
 │   │   ├── SearchBar.*           # Sticky search input & active folder chip
 │   │   ├── SettingsView.*        # Folders, appearance, sort, and column settings
+│   │   ├── TopIndexProgressBar.* # Search indexing progress and tooltip
+│   │   ├── VideoPlayer.*         # Video playback controls
 │   │   └── Toast.*               # Live-region toast notification pill
+│   ├── context/                  # Grid preview and video mute state
+│   ├── data/                     # Search vocabulary and spelling test fixtures
 │   ├── db/indexedDb.ts           # Theme storage & legacy browser DB helpers
 │   ├── fs/folderScanner.ts       # Client-side natural sort & folder scan helpers
 │   ├── services/
@@ -220,7 +227,14 @@ pinterest-style-viewer/
 │   ├── index.css                 # Theme tokens, typography, and global resets
 │   ├── main.tsx                  # React root mount
 │   └── vite-env.d.ts             # Vite client type declarations
-├── .gitignore                    # Excludes node_modules/, dist/, *.tsbuildinfo, logs, OS files
+├── search-helper/
+│   ├── app/                      # CLIP, indexing, search, and helper API
+│   ├── tests/                    # Python unit and spelling tests
+│   ├── config.json               # Helper configuration
+│   ├── requirements.txt          # Python dependencies
+│   └── run.py                    # Helper entry point
+├── scripts/                      # Development launcher and spelling tests
+├── .gitignore                    # Excludes local dependencies, outputs and runtime data
 ├── index.html                    # HTML shell, inline SVG favicon, FOUC-free theme init
 ├── LICENSE                       # MIT License (2026 Aryan Kumar Gupta)
 ├── package.json                  # Project metadata, scripts, and dependencies

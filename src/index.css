@@ -43,6 +43,11 @@
   --overlay-focus: #ffffff;
   --index-progress: #16a34a;
   --index-progress-track: rgba(22, 163, 74, 0.16);
+  --top-progress-track: rgba(0, 0, 0, 0.08);
+  --top-progress-fill: linear-gradient(90deg, #2b2b29 0%, #111111 100%);
+  --top-progress-glow: 0 0 8px rgba(17, 17, 17, 0.28);
+  --top-progress-tip-glow: rgba(17, 17, 17, 0.22);
+  --top-progress-shimmer: rgba(255, 255, 255, 0.22);
   --radius-card: 16px;
   --radius-pill: 9999px;
   --rail-width: 72px;
@@ -77,6 +82,11 @@
   --focus-ring-inverse: #ffffff;
   --index-progress: #16a34a;
   --index-progress-track: rgba(22, 163, 74, 0.16);
+  --top-progress-track: rgba(0, 0, 0, 0.08);
+  --top-progress-fill: linear-gradient(90deg, #2b2b29 0%, #111111 100%);
+  --top-progress-glow: 0 0 8px rgba(17, 17, 17, 0.28);
+  --top-progress-tip-glow: rgba(17, 17, 17, 0.22);
+  --top-progress-shimmer: rgba(255, 255, 255, 0.22);
 }
 
 :root[data-theme='dark'] {
@@ -108,6 +118,11 @@
   --focus-ring-inverse: #111111;
   --index-progress: #22c55e;
   --index-progress-track: rgba(34, 197, 94, 0.18);
+  --top-progress-track: rgba(255, 255, 255, 0.10);
+  --top-progress-fill: linear-gradient(90deg, rgba(244, 244, 245, 0.78) 0%, #f4f4f5 100%);
+  --top-progress-glow: 0 0 10px rgba(244, 244, 245, 0.36);
+  --top-progress-tip-glow: rgba(255, 255, 255, 0.42);
+  --top-progress-shimmer: rgba(255, 255, 255, 0.36);
 }
 
 *,

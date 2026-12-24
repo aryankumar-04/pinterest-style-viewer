@@ -96,7 +96,7 @@ def create_app(
             except Exception as exc:
                 logger.warning("Could not refresh folders from state.json at startup: %s", exc)
             try:
-                indexer.run_incremental_scan()
+                indexer.run_incremental_scan(allow_bar=False)
                 _log_timing(server_t0, "startup incremental scan finished")
             except Exception as exc:
                 logger.error("Startup background scan failed: %s", exc)

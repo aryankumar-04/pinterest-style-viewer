@@ -7,12 +7,29 @@ import {
   releaseVideoElement,
   withVideoPreviewFragment,
 } from '../utils/media';
+import { MuteButton } from './MuteButton';
 import styles from './PinCard.module.css';
+
+const LONG_PRESS_DURATION_MS = 400;
+const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
 
 export interface PinCardProps {
   item: ImageItem;
   style: React.CSSProperties;
   isLiked: boolean;
+  isPreviewActive?: boolean;
+  isPreviewMuted?: boolean;
+  onStartPreview?: (id: string) => void;
+  onStopPreview?: (id?: string) => void;
+  onTogglePreviewMute?: () => void;
+  hasRealMouseMove?: (event: {
+    pointerType: string;
+    clientX: number;
+    clientY: number;
+    screenX: number;
+    screenY: number;
+    buttons: number;
+  }) => boolean;
   acquireThumbnail: (
     item: ImageItem,
   ) => Promise<{ url: string; width: number; height: number } | null>;
@@ -31,6 +48,12 @@ function PinCardComponent({
   item,
   style,
   isLiked,
+  isPreviewActive = false,
+  isPreviewMuted = true,
+  onStartPreview,
+  onStopPreview,
+  onTogglePreviewMute,
+  hasRealMouseMove,
   acquireThumbnail,
   releaseThumbnail,
   cancelPending,
@@ -44,6 +67,8 @@ function PinCardComponent({
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<ThumbnailStatus>('loading');
   const [imgReady, setImgReady] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
   const [durationLabel, setDurationLabel] = useState<string>('');
   const [isNearViewport, setIsNearViewport] = useState<boolean>(
     () => typeof IntersectionObserver === 'undefined',
@@ -53,6 +78,7 @@ function PinCardComponent({
 
   const cardRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -60,11 +86,21 @@ function PinCardComponent({
   const releaseRef = useRef(releaseThumbnail);
   const cancelRef = useRef(cancelPending);
   const dimensionsRef = useRef(onDimensionsKnown);
+  const isPreviewMutedRef = useRef(isPreviewMuted);
+  const stopPreviewRef = useRef(onStopPreview);
+  const longPressTimerRef = useRef<number | null>(null);
+  const suppressClickTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const suppressNextClickRef = useRef(false);
+  const previewResetTimeRef = useRef(false);
 
   acquireRef.current = acquireThumbnail;
   releaseRef.current = releaseThumbnail;
   cancelRef.current = cancelPending;
   dimensionsRef.current = onDimensionsKnown;
+  isPreviewMutedRef.current = isPreviewMuted;
+  stopPreviewRef.current = onStopPreview;
 
   useEffect(() => {
     if (!isVideo) {
@@ -97,6 +133,108 @@ function PinCardComponent({
       setImgReady(false);
     }
   }, [isVideo, isNearViewport]);
+
+  // Clean up long-press timers on unmount.
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Stop the active preview when this card scrolls completely out of view (or unmounts).
+  useEffect(() => {
+    if (!isVideo || !isPreviewActive) {
+      return;
+    }
+    const node = cardRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            stopPreviewRef.current?.(item.id);
+          }
+        }
+      },
+      { threshold: 0, rootMargin: '0px' },
+    );
+
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      if (!node.isConnected) {
+        stopPreviewRef.current?.(item.id);
+      }
+    };
+  }, [isVideo, isPreviewActive, item.id]);
+
+  // Sync preview mute state imperatively without reloading or restarting the preview video.
+  useEffect(() => {
+    const previewVideo = previewVideoRef.current;
+    if (previewVideo) {
+      previewVideo.muted = isPreviewMuted;
+    }
+  }, [isPreviewMuted, isPreviewActive]);
+
+  // Load, play from the start, and cleanly release the preview video when stopped.
+  useEffect(() => {
+    if (!isVideo || !isPreviewActive || status !== 'loaded' || !thumbUrl || !isNearViewport) {
+      setPreviewReady(false);
+      setPreviewError(false);
+      previewResetTimeRef.current = false;
+      return;
+    }
+
+    const previewVideo = previewVideoRef.current;
+    if (!previewVideo) {
+      return;
+    }
+
+    let cancelled = false;
+    previewResetTimeRef.current = false;
+    setPreviewReady(false);
+    setPreviewError(false);
+
+    try {
+      previewVideo.currentTime = 0;
+      previewResetTimeRef.current = true;
+    } catch {
+      // Metadata may not be ready yet; onLoadedMetadata will seek to 0.
+    }
+    previewVideo.muted = isPreviewMutedRef.current;
+
+    try {
+      const playPromise = previewVideo.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err: unknown) => {
+          if (cancelled) {
+            return;
+          }
+          const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+          if (name !== 'AbortError' && name !== 'NotAllowedError') {
+            setPreviewError(true);
+          }
+        });
+      }
+    } catch {
+      setPreviewError(true);
+    }
+
+    return () => {
+      cancelled = true;
+      releaseVideoElement(previewVideo);
+    };
+  }, [isVideo, isPreviewActive, status, thumbUrl, isNearViewport, item.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -186,12 +324,116 @@ function PinCardComponent({
     };
   }, [menuOpen]);
 
-  const handleCardClick = () => {
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const isFromCardControl = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    return target.closest('button, [role="menu"], [role="menuitem"]') !== null;
+  };
+
+  const handleCardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch' || !isVideo || menuOpen) {
+      return;
+    }
+    if (isFromCardControl(event.target)) {
+      return;
+    }
+    clearLongPressTimer();
+    touchStartRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressTriggeredRef.current = true;
+      suppressNextClickRef.current = true;
+      onStartPreview?.(item.id);
+    }, LONG_PRESS_DURATION_MS);
+  };
+
+  const handleCardPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') {
+      if (!isVideo || menuOpen || isPreviewActive) {
+        return;
+      }
+      if (hasRealMouseMove?.(event)) {
+        onStartPreview?.(item.id);
+      }
+      return;
+    }
+
+    if (event.pointerType === 'touch') {
+      const start = touchStartRef.current;
+      if (!start || start.pointerId !== event.pointerId) {
+        return;
+      }
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_THRESHOLD_PX) {
+        clearLongPressTimer();
+        touchStartRef.current = null;
+      }
+    }
+  };
+
+  const handleCardPointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch') {
+      return;
+    }
+    const start = touchStartRef.current;
+    if (!start || start.pointerId !== event.pointerId) {
+      return;
+    }
+    clearLongPressTimer();
+    touchStartRef.current = null;
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      suppressNextClickRef.current = true;
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+      suppressClickTimerRef.current = window.setTimeout(() => {
+        suppressClickTimerRef.current = null;
+        suppressNextClickRef.current = false;
+      }, 500);
+    }
+  };
+
+  const handleCardClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (suppressNextClickRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressNextClickRef.current = false;
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+      return;
+    }
     if (menuOpen) {
       setMenuOpen(false);
       return;
     }
     onOpen(item);
+  };
+
+  const handlePreviewMuteToggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onTogglePreviewMute?.();
+  };
+
+  const stopControlPointerPropagation = (event: React.PointerEvent) => {
+    event.stopPropagation();
   };
 
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -234,16 +476,36 @@ function PinCardComponent({
     }
   };
 
+  const showPreviewVideo =
+    isVideo &&
+    isPreviewActive &&
+    status === 'loaded' &&
+    Boolean(thumbUrl) &&
+    isNearViewport &&
+    !previewError;
+
   return (
     <div
       ref={cardRef}
-      className={`${styles.card} ${menuOpen ? styles.menuOpen : ''}`}
+      className={`${styles.card} ${menuOpen ? styles.menuOpen : ''} ${isPreviewActive ? styles.previewActive : ''}`}
       style={style}
       tabIndex={0}
       role="button"
       aria-label={item.name}
+      draggable={false}
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
+      onPointerDown={handleCardPointerDown}
+      onPointerMove={handleCardPointerMove}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse' && isPreviewActive) {
+          onStopPreview?.(item.id);
+        }
+      }}
+      onPointerUp={handleCardPointerEnd}
+      onPointerCancel={handleCardPointerEnd}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       <div className={styles.mediaFrame}>
         {status === 'loaded' && thumbUrl && isVideo && isNearViewport && (
@@ -254,6 +516,7 @@ function PinCardComponent({
             muted
             playsInline
             disablePictureInPicture
+            draggable={false}
             controls={false}
             controlsList="nodownload noplaybackrate noremoteplayback"
             className={`${styles.image} ${imgReady ? styles.imageVisible : ''}`}
@@ -270,6 +533,41 @@ function PinCardComponent({
             }}
             onLoadedData={() => setImgReady(true)}
             onError={() => setStatus('error')}
+          />
+        )}
+
+        {showPreviewVideo && thumbUrl && (
+          <video
+            ref={previewVideoRef}
+            src={thumbUrl}
+            preload="auto"
+            muted={isPreviewMuted}
+            loop
+            playsInline
+            disablePictureInPicture
+            draggable={false}
+            controls={false}
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            className={`${styles.image} ${styles.previewVideo} ${previewReady ? styles.imageVisible : ''}`}
+            aria-hidden="true"
+            onContextMenu={(e) => e.preventDefault()}
+            onLoadedMetadata={(e) => {
+              const video = e.currentTarget;
+              if (!previewResetTimeRef.current) {
+                previewResetTimeRef.current = true;
+                try {
+                  video.currentTime = 0;
+                } catch {
+                  // Ignore seek errors
+                }
+              }
+              video.muted = isPreviewMutedRef.current;
+            }}
+            onPlaying={() => setPreviewReady(true)}
+            onError={() => {
+              setPreviewReady(false);
+              setPreviewError(true);
+            }}
           />
         )}
 
@@ -315,6 +613,21 @@ function PinCardComponent({
         )}
 
         <div className={styles.scrim} aria-hidden="true" />
+
+        {showPreviewVideo && (
+          <div
+            className={styles.previewMuteWrap}
+            onPointerDown={stopControlPointerPropagation}
+            onPointerUp={stopControlPointerPropagation}
+            onKeyDown={stopMenuKeyPropagation}
+          >
+            <MuteButton
+              isMuted={isPreviewMuted}
+              onToggle={handlePreviewMuteToggle}
+              className={styles.previewMuteButton}
+            />
+          </div>
+        )}
 
         <button
           type="button"
@@ -381,6 +694,12 @@ function arePinCardPropsEqual(prev: PinCardProps, next: PinCardProps): boolean {
   return (
     prev.item === next.item &&
     prev.isLiked === next.isLiked &&
+    prev.isPreviewActive === next.isPreviewActive &&
+    prev.isPreviewMuted === next.isPreviewMuted &&
+    prev.onStartPreview === next.onStartPreview &&
+    prev.onStopPreview === next.onStopPreview &&
+    prev.onTogglePreviewMute === next.onTogglePreviewMute &&
+    prev.hasRealMouseMove === next.hasRealMouseMove &&
     prev.style.transform === next.style.transform &&
     prev.style.width === next.style.width &&
     prev.style.height === next.style.height &&

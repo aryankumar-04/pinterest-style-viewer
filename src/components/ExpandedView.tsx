@@ -12,6 +12,7 @@ import {
 import type { ColumnSize, ImageItem } from '../types/mosaic';
 import type { SearchMode } from '../types/search';
 import { DESKTOP_BREAKPOINT, MOBILE_BREAKPOINT, type FeaturedCardBox } from '../utils/masonry';
+import { useGridPreview } from '../context/GridPreviewContext';
 import { isVideoItem, pauseActiveVideo } from '../utils/media';
 import { LargeViewOverlay } from './LargeViewOverlay';
 import { MasonryGrid } from './MasonryGrid';
@@ -109,6 +110,7 @@ export function ExpandedView({
   initialLargeView = false,
 }: ExpandedViewProps) {
   const isVideo = isVideoItem(item);
+  const { stopPreview } = useGridPreview();
   const [fullUrl, setFullUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [loadedRatio, setLoadedRatio] = useState<number | null>(null);
@@ -375,12 +377,13 @@ export function ExpandedView({
       if (status !== 'loaded' || !fullUrl) {
         return;
       }
+      stopPreview();
       pauseActiveVideo();
       largeViewTriggerRef.current = event.currentTarget;
       setOverlayItemId(item.id);
       setIsLargeViewOpen(true);
     },
-    [fullUrl, item.id, status],
+    [fullUrl, item.id, status, stopPreview],
   );
 
   const handleCloseLargeView = useCallback(() => {

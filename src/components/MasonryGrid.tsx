@@ -5,6 +5,7 @@ import {
   findVisibleItems,
   type FeaturedCardBox,
 } from '../utils/masonry';
+import { useGridPreview } from '../context/GridPreviewContext';
 import { PinCard } from './PinCard';
 import styles from './MasonryGrid.module.css';
 
@@ -67,6 +68,14 @@ export function MasonryGrid({
   const canvasRef = useRef<HTMLDivElement>(null);
   const featuredWrapperRef = useRef<HTMLDivElement>(null);
   const rafIdRef = useRef<number | null>(null);
+  const {
+    activePreviewId,
+    isPreviewMuted,
+    startPreview,
+    stopPreview,
+    togglePreviewMute,
+    hasRealMouseMove,
+  } = useGridPreview();
 
   const [containerWidth, setContainerWidth] = useState(0);
   const [measuredFeatured, setMeasuredFeatured] = useState<{
@@ -309,26 +318,35 @@ export function MasonryGrid({
             {featuredCard.renderSideContent(layout.featuredBox)}
           </div>
         )}
-        {visibleItems.map((pos) => (
-          <PinCard
-            key={pos.item.id}
-            item={pos.item}
-            style={{
-              transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
-              width: pos.width,
-              height: pos.height,
-            }}
-            isLiked={likedIds.has(pos.item.id)}
-            acquireThumbnail={acquireThumbnail}
-            releaseThumbnail={releaseThumbnail}
-            cancelPending={cancelPending}
-            onDimensionsKnown={onDimensionsKnown}
-            onOpen={onOpen}
-            onOpenFullSize={onOpenFullSize}
-            onToggleLike={onToggleLike}
-            onCopyName={onCopyName}
-          />
-        ))}
+        {visibleItems.map((pos) => {
+          const isPreviewActive = activePreviewId === pos.item.id;
+          return (
+            <PinCard
+              key={pos.item.id}
+              item={pos.item}
+              style={{
+                transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+                width: pos.width,
+                height: pos.height,
+              }}
+              isLiked={likedIds.has(pos.item.id)}
+              isPreviewActive={isPreviewActive}
+              isPreviewMuted={isPreviewActive ? isPreviewMuted : true}
+              onStartPreview={startPreview}
+              onStopPreview={stopPreview}
+              onTogglePreviewMute={togglePreviewMute}
+              hasRealMouseMove={hasRealMouseMove}
+              acquireThumbnail={acquireThumbnail}
+              releaseThumbnail={releaseThumbnail}
+              cancelPending={cancelPending}
+              onDimensionsKnown={onDimensionsKnown}
+              onOpen={onOpen}
+              onOpenFullSize={onOpenFullSize}
+              onToggleLike={onToggleLike}
+              onCopyName={onCopyName}
+            />
+          );
+        })}
       </div>
     </div>
   );

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, VideoOff } from 'lucide-react';
-import { useVideoMute } from '../context/VideoMuteContext';
 import {
   formatDuration,
   registerPlayingVideo,
@@ -80,11 +79,12 @@ export function VideoPlayer({
   onLoadedMetadata,
   onError,
 }: VideoPlayerProps) {
-  const { isMuted, toggleMuted } = useVideoMute();
+  const [isMuted, setIsMuted] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const isSeekingRef = useRef(false);
   const isMutedRef = useRef(isMuted);
+  const playAttemptRef = useRef(0);
   isMutedRef.current = isMuted;
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -96,13 +96,44 @@ export function VideoPlayer({
 
   const videoKey = videoId ? `${videoId}:${src}` : src;
 
-  const safePlay = useCallback((video: HTMLVideoElement) => {
+  const safePlay = useCallback((video: HTMLVideoElement, allowMutedFallback = false) => {
+    const attemptId = ++playAttemptRef.current;
     try {
       video.muted = isMutedRef.current;
       registerPlayingVideo(video);
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
+        playPromise.catch((err: unknown) => {
+          if (attemptId !== playAttemptRef.current || !video.isConnected) {
+            return;
+          }
+          const name =
+            err && typeof err === 'object' && 'name' in err
+              ? String((err as { name: unknown }).name)
+              : '';
+          if (name === 'AbortError') {
+            return;
+          }
+          // If autoplay with sound is blocked by the browser, fall back to muted playback
+          // and show the muted icon so one click turns sound on.
+          if (name === 'NotAllowedError' && allowMutedFallback && !video.muted) {
+            video.muted = true;
+            isMutedRef.current = true;
+            setIsMuted(true);
+            try {
+              const fallbackPromise = video.play();
+              if (fallbackPromise && typeof fallbackPromise.catch === 'function') {
+                fallbackPromise.catch(() => {
+                  if (attemptId === playAttemptRef.current) {
+                    setIsPlaying(false);
+                  }
+                });
+              }
+            } catch {
+              setIsPlaying(false);
+            }
+            return;
+          }
           setIsPlaying(false);
         });
       }
@@ -135,9 +166,12 @@ export function VideoPlayer({
     }
   }, [isMuted, videoKey]);
 
-  // Reset playback state when source changes, optionally autoplay, and clean up safely
+  // Reset playback and sound state (unmuted by default) when source changes,
+  // optionally autoplay, and clean up safely.
   useEffect(() => {
     isSeekingRef.current = false;
+    isMutedRef.current = false;
+    setIsMuted(false);
     setIsScrubbing(false);
     setIsPlaying(false);
     setHasError(false);
@@ -147,13 +181,14 @@ export function VideoPlayer({
 
     const video = videoRef.current;
     if (video) {
-      video.muted = isMutedRef.current;
+      video.muted = false;
       if (autoPlay) {
-        safePlay(video);
+        safePlay(video, true);
       }
     }
 
     return () => {
+      playAttemptRef.current += 1;
       if (video) {
         try {
           video.pause();
@@ -259,9 +294,15 @@ export function VideoPlayer({
   const handleToggleMute = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       event.stopPropagation();
-      toggleMuted();
+      const video = videoRef.current;
+      const nextMuted = video ? !video.muted : !isMutedRef.current;
+      if (video) {
+        video.muted = nextMuted;
+      }
+      isMutedRef.current = nextMuted;
+      setIsMuted(nextMuted);
     },
-    [toggleMuted],
+    [],
   );
 
   const handleHotkey = useCallback(
@@ -333,10 +374,17 @@ export function VideoPlayer({
   const handlePlay = useCallback(() => {
     const video = videoRef.current;
     if (video) {
-      video.muted = isMutedRef.current;
+      isMutedRef.current = video.muted;
+      setIsMuted(video.muted);
       registerPlayingVideo(video);
     }
     setIsPlaying(true);
+  }, []);
+
+  const handleVolumeChange = useCallback((event: React.SyntheticEvent<HTMLVideoElement>) => {
+    const video = event.currentTarget;
+    isMutedRef.current = video.muted;
+    setIsMuted(video.muted);
   }, []);
 
   const handlePause = useCallback(() => {
@@ -429,6 +477,7 @@ export function VideoPlayer({
         onPlay={handlePlay}
         onPause={handlePause}
         onEnded={handleEnded}
+        onVolumeChange={handleVolumeChange}
         onTimeUpdate={handleTimeUpdate}
         onProgress={handleProgress}
         onDurationChange={handleDurationChange}
